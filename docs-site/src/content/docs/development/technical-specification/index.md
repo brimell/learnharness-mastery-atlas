@@ -1,3 +1,8 @@
+---
+title: Technical implementation specification
+description: Full architecture and assessment design specification, including unimplemented plans.
+---
+
 # LearnHarness Mastery — Technical Implementation Specification
 
 ## 1. Project objective

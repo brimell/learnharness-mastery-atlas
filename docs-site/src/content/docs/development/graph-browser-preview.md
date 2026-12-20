@@ -1,3 +1,8 @@
+---
+title: Graph browser preview
+description: Current behavior and manual desktop smoke-test procedure.
+---
+
 # Graph browser preview
 
 Mastery Atlas appears in the LearnHarness sidebar. Its **Browse ideas → Inspect an idea** flow takes inspiration from [Anki Bridge](https://github.com/Singh-Mehtab/learnharness-anki-bridge): pick from real graph content first, then inspect the source in context. Search matches names, statements and aliases. Results are paginated; **Refresh ideas** rereads the graph on demand.

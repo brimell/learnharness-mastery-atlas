@@ -1,3 +1,8 @@
+---
+title: Host integration capability matrix
+description: Verified host API coverage, limitations, and current adapter behavior.
+---
+
 # Host integration capability matrix
 
 **Status: investigation in progress.** This matrix is based on LearnHarness Community Plugin API v1 authoring documentation, not a disposable-app integration test or a complete source audit. Re-check contracts against the exact target release before declaring compatibility. The graph browser preview targets LearnHarness 0.9.2; this is a build target, not a claim of runtime compatibility.
@@ -24,4 +29,4 @@
 
 ## Version and limitations
 
-The preview build checks the installed authoring bundle for LearnHarness 0.9.2, API v1 and SDK 1.0.0, then compiles against its public declarations. The frontend registers a sidebar action and a view; the backend reads only `ctx.learning.graph().propositions` and returns display fields. The preview does not write graph or plugin data. Desktop activation still needs a disposable-profile smoke test. API v1 may gain capabilities without changing its number. The host graph is derived substantially from teacher prose and is not a record of learner knowledge; learner evidence must come from session transcripts.
+The preview build checks the installed authoring bundle for LearnHarness 0.9.2, API v1 and SDK 1.0.0, then compiles against its public declarations. The frontend registers a sidebar action and view. The backend reads `ctx.learning.graph().propositions`, reconciles an entity-only snapshot under the plugin-owned data directory, and returns active entity display fields. It does not write to the host graph, infer topic membership from clusters, read session transcripts, or call models. The snapshot does not establish multi-process writer support or migrations for assessment records. Desktop activation still needs a disposable-profile smoke test. API v1 may gain capabilities without changing its number. The host graph is derived substantially from teacher prose and is not a record of learner knowledge; learner evidence must come from session transcripts.
