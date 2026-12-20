@@ -268,7 +268,15 @@ test("packaged history binds approvals, fences stale previews and recovers queue
   assert.equal((await second.history({ action: "jobs" }))[0].status, "pending");
   const result = await second.history({ action: "run" });
   assert.equal(result.discoveryResult.concepts["node:n_1"].matched, 1);
+  session.updatedAt = new Date(timestamp + 1000).toISOString();
+  const pending = await second.history({ action: "preview", concept: idea.id });
+  await second.history({ action: "enqueue", token: pending.token });
   await second.history({ action: "revoke", key: approval.key });
+  const stale = await second.history({ action: "run" });
+  assert.equal(stale.status, "failed");
+  assert.equal(stale.lastError, "invalid_input");
+  assert.equal(stale.attemptCount, 1);
+  assert.equal(stale.discoveryResult, undefined);
   const next = await second.history({ action: "preview", concept: idea.id });
   const [job] = await second.history({ action: "enqueue", token: next.token });
   assert.ok(await second.history({ action: "cancel", id: job.id }));

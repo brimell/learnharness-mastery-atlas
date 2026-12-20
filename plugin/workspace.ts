@@ -451,7 +451,9 @@ export function workspace(
           `${job.status} · ${date(job.createdAt)} · attempt ${job.attemptCount}/${job.maxAttempts}`,
         ),
       );
-      if (job.lastError) card.append(p("Last error: " + job.lastError));
+      if (job.lastError === "invalid_input")
+        card.append(p("Invalid job or changed reviews. Preview again in History and queue a new selection."));
+      else if (job.lastError) card.append(p("Last error: " + job.lastError));
       if (job.status === "retry_wait" || job.status === "running")
         card.append(
           p("Available after " + date(job.leaseExpiresAt ?? job.availableAt)),

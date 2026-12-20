@@ -10,6 +10,7 @@ import {
 import { record } from "../src/application/assessment/response-binding";
 import {
   HistoricalDiscovery,
+  ReviewRevisionChangedError,
   type HistoricalSessionPreview,
   type HistoricalDiscoveryPreview,
 } from "../src/application/backfill/historical-discovery";
@@ -51,7 +52,7 @@ export function history(
       async read(_, revision, _signal, session) {
         const current = await state();
         if (!session || current.revision !== revision)
-          throw Error("Reviews changed; preview again");
+          throw new ReviewRevisionChangedError("Reviews changed; preview again");
         return catalog(session, current.rows, current.entities, digest);
       },
     },

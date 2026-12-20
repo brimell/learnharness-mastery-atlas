@@ -9,6 +9,8 @@ const leaseMs = 60_000;
 const maxMessages = 2_000;
 const identifier = /^[^\u0000-\u001f]{1,512}$/u;
 
+export class ReviewRevisionChangedError extends Error {}
+
 export interface HistoricalSessionRequest {
   /** Change when the authoritative set of approvals or active rubrics changes. */
   reviewRevision: string;
@@ -132,6 +134,7 @@ export class HistoricalDiscovery {
     private readonly reviews: HistoricalReviewReader,
     private readonly jobs: JobStore,
     private readonly now = Date.now,
+    private readonly random = Math.random,
   ) {}
 
   async preview(request: HistoricalDiscoveryRequest, signal?: AbortSignal): Promise<HistoricalDiscoveryPreview> {
@@ -284,7 +287,14 @@ export class HistoricalDiscovery {
       } catch (error) {
         signal?.throwIfAborted();
         if (error instanceof UnsupportedHostOperationError) await this.jobs.failJob(lease, "unsupported");
-        else await this.jobs.failJob(lease, "discovery", this.now() + job.attemptCount * 1_000);
+        else if (error instanceof ReviewRevisionChangedError) await this.jobs.failJob(lease, "invalid_input");
+        else if (job.attemptCount >= job.maxAttempts) await this.jobs.failJob(lease, "discovery");
+        else {
+          // Equal jitter keeps a minimum wait while spreading retries after a shared outage.
+          const ceiling = Math.min(30_000, 1_000 * 2 ** (job.attemptCount - 1));
+          const delay = Math.round(ceiling / 2 * (1 + this.random()));
+          await this.jobs.failJob(lease, "discovery", this.now() + delay);
+        }
         return this.jobs.getJob(job.id);
       }
       signal?.throwIfAborted();
