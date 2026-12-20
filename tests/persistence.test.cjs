@@ -156,6 +156,27 @@ test('concurrent claims take distinct due jobs in priority, time, then id order'
   assert.equal(await store.claimJob(20), null);
 });
 
+test('a minute of ready time outranks fresh priority across restart, but scheduled time does not', async () => {
+  const fs = new MemoryFileSystem();
+  let now = 100;
+  const open = () => AtomicJsonEntityStore.open(fs, 'data/entities.json', undefined, () => now);
+  const store = await open();
+  await store.enqueueJob(job('old', { priority: -1 }));
+  await store.enqueueJob(job('scheduled', { availableAt: 60_100 }));
+  now += 59_999;
+  await store.enqueueJob(job('interactive', { type: 'live_assessment', priority: 10 }));
+  const first = await store.claimJob(100);
+  assert.equal(first.job.id, 'interactive');
+  await store.completeJob(first.lease);
+  await store.close();
+  now++;
+  const reopened = await open();
+  await reopened.enqueueJob(job('fresh', { priority: 100, availableAt: 0 }));
+  assert.equal((await reopened.claimJob(100)).job.id, 'old');
+  assert.equal((await reopened.claimJob(100)).job.id, 'fresh');
+  assert.equal((await reopened.claimJob(100)).job.id, 'scheduled');
+});
+
 test('entity and job mutations share atomic writes; failed checkpoints do not leak', async () => {
   const fs = new MemoryFileSystem();
   const path = 'data/entities.json';

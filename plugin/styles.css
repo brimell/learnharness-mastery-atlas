@@ -1,7 +1,9 @@
 .mastery-atlas {
   max-width: 68rem;
   margin: auto;
-  padding: 1.25rem;
+  padding: clamp(.65rem, 3%, 1.25rem);
+  font-family: system-ui, sans-serif;
+  line-height: 1.45;
   color: var(--foreground);
 }
 .mastery-atlas section {
@@ -42,18 +44,87 @@
 }
 .mastery-atlas button + button { margin-inline-start: .5rem; }
 .mastery-atlas section p { white-space: pre-wrap; }
-.mastery-atlas nav { display: flex; gap: .5rem; flex-wrap: wrap; margin-bottom: 1rem; }
+.mastery-atlas nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem;
+  margin-bottom: 1rem;
+  border-bottom: 1px solid var(--border);
+}
 .mastery-atlas :is(h2,h3,summary) { font-weight: 600; margin-block: .5rem; }
 .mastery-atlas h2 { font-size: 1.15em; }
 .mastery-atlas :is(nav button,section > button,details button,div > button,select,textarea) {
   background: var(--background); color: inherit; border: 1px solid var(--border);
   border-radius: .45rem; padding: .45rem .75rem; margin-block: .25rem; max-width: 100%;
 }
-.mastery-atlas nav button[aria-pressed="true"] { background: var(--foreground); color: var(--background); }
+.mastery-atlas :is(input,button,select,textarea) { font: inherit; box-sizing: border-box; }
+.mastery-atlas nav button {
+  margin: 0;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  border-radius: .35rem .35rem 0 0;
+  background: transparent;
+}
+.mastery-atlas nav button[aria-pressed="true"] { border-color: currentColor; }
+.mastery-atlas :focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.mastery-atlas button:not(:disabled):hover { background: color-mix(in srgb, currentColor 9%, var(--background)); }
 .mastery-atlas :is(summary,button:not(:disabled)) { cursor: pointer; }
 .mastery-atlas button:disabled { opacity: .55; }
 .mastery-atlas details { border-top: 1px solid var(--border); margin-top: .75rem; padding-top: .5rem; }
 .mastery-atlas label:has(input[type=checkbox]) { display: flex; flex-direction: row-reverse; justify-content: start; align-items: center; }
 .mastery-atlas input[type=checkbox] { appearance: auto; width: 1rem; height: 1rem; }
 .mastery-atlas p { margin-block: .5rem; }
-.mastery-atlas :is(input,textarea,select) { min-width: 0; }
+.mastery-atlas :is(input,textarea,select) { min-width: 0; max-width: 100%; }
+
+.mastery-atlas .atlas-discovery {
+  background: color-mix(in srgb, var(--foreground) 4%, var(--background));
+  border: 0;
+}
+.mastery-atlas .atlas-discovery h2 { margin-top: 0; font-size: 1.35em; }
+.mastery-atlas :is(.atlas-dates,.atlas-actions,.atlas-session,.atlas-stats) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem;
+}
+.mastery-atlas .atlas-dates { align-items: end; margin-block: 1rem; }
+.mastery-atlas .atlas-dates label { margin: 0; font-size: .9em; font-weight: 600; min-width: 0; }
+.mastery-atlas .atlas-dates input { width: 100%; min-height: 2.5rem; font-weight: 400; }
+.mastery-atlas .atlas-dates button { border: none; background: transparent; text-decoration: underline; }
+.mastery-atlas :is(.atlas-actions,.atlas-dates) button { margin: 0; min-height: 2.5rem; }
+.mastery-atlas button.atlas-primary,
+.mastery-atlas button.atlas-primary:not(:disabled):hover {
+  background: var(--foreground);
+  border-color: var(--foreground);
+  color: var(--background);
+  font-weight: 600;
+}
+.mastery-atlas button.atlas-primary:not(:disabled):hover { opacity: .85; }
+.mastery-atlas button.atlas-primary:focus-visible { outline-color: var(--foreground); }
+.mastery-atlas .atlas-results h2 span {
+  margin-inline-start: .5rem;
+  padding: .1em .5em;
+  border-radius: 1em;
+  font-size: .8em;
+  background: color-mix(in srgb, currentColor 9%, transparent);
+}
+.mastery-atlas .atlas-results section {
+  margin: 0;
+  padding: .9rem .25rem;
+  border: none;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+}
+.mastery-atlas .atlas-session { gap: .75rem 1rem; }
+.mastery-atlas .atlas-session > div:first-child { flex: 1 1 15rem; min-width: 0; }
+.mastery-atlas .atlas-session h3 { margin: 0; font-size: 1em; }
+.mastery-atlas .atlas-session :is(code,small) { display: block; font-size: .85em; margin-top: .2rem; }
+.mastery-atlas .atlas-session code { opacity: .8; }
+.mastery-atlas .atlas-stats span {
+  padding: .25em .6em;
+  border-radius: .4rem;
+  background: color-mix(in srgb, currentColor 7%, transparent);
+  font-size: .875em;
+  font-variant-numeric: tabular-nums;
+}
+.mastery-atlas .atlas-results details { padding: .75rem; background: color-mix(in srgb, currentColor 4%, transparent); border: none; border-radius: .5rem; }

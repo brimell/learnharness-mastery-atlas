@@ -1,5 +1,5 @@
 import type { PluginFrontendContext } from "index";
-import type { GraphIdea } from "./backend";
+import type { DiscoveryBatch, GraphIdea } from "./backend";
 import type { TaskPage } from "./history";
 import {
   dimensions,
@@ -107,17 +107,47 @@ export function workspace(
       tab.setAttribute("aria-pressed", String(tab.textContent === name));
   }
   function backfill(idea?: GraphIdea, session?: SessionSummary) {
+    const from = input("date"),
+      to = input("date");
     const start = button(
       "Backfill mastery from selection",
       async () => {
         if (!idea && !session) return;
-        await history(idea, session);
+        if (!from.reportValidity() || !to.reportValidity()) return;
+        if (from.valueAsNumber > to.valueAsNumber) {
+          status.textContent = "Choose an end date on or after the start date.";
+          to.focus();
+          return;
+        }
+        await history(idea, session, {
+          ...(from.value
+            ? { from: new Date(from.value + "T00:00:00").getTime() }
+            : {}),
+          ...(to.value
+            ? { to: new Date(to.value + "T23:59:59.999").getTime() }
+            : {}),
+        });
       },
       "Could not load this selection. Refresh and try again.",
     );
     start.className = "atlas-primary";
     start.disabled = !idea && !session;
-    return start;
+    if (!idea) return start;
+    const options = element("details");
+    const dates = element("div");
+    dates.className = "atlas-dates";
+    dates.append(
+      label("Updated from (local date)", from),
+      label("Through", to),
+      button("Clear dates", () => {
+        from.value = to.value = "";
+        from.focus();
+      }),
+    );
+    options.append(element("summary", "Filter sessions by date"), dates);
+    const controls = element("div");
+    controls.append(options, start);
+    return controls;
   }
   async function sessions() {
     open("Sessions");
@@ -164,8 +194,14 @@ export function workspace(
       action,
     );
   }
-  async function history(idea?: GraphIdea, selected?: SessionSummary) {
-    const filters = idea ? { concept: idea.id } : { sessionId: selected!.id };
+  async function history(
+    idea: GraphIdea | undefined,
+    selected: SessionSummary | undefined,
+    bounds: { from?: number; to?: number },
+  ) {
+    const filters = idea
+      ? { concept: idea.id, ...bounds }
+      : { sessionId: selected!.id };
     async function preview(cursor?: string) {
       const { token, page } = await call<{
         token: string;
@@ -173,6 +209,7 @@ export function workspace(
       }>("preview", { ...filters, ...(cursor ? { cursor } : {}) });
       open("Backfill");
       const results = element("div");
+      results.className = "atlas-results";
       view.append(
         button("Change selection", () =>
           idea ? open("Concepts") : sessions(),
@@ -194,12 +231,39 @@ export function workspace(
       for (const session of page.sessions) {
         const card = element("section");
         results.append(card);
-        card.append(
-          element("h3", selected?.title || session.sessionId),
-          p("Updated " + date(session.updatedAt)),
-          p(counts(session.result)),
+        const row = element("div");
+        row.className = "atlas-session";
+        const identity = element("div");
+        const updated = new Date(session.updatedAt).toLocaleString(undefined, {
+          dateStyle: "medium",
+          timeStyle: "short",
+        });
+        identity.append(
+          element("h3", selected?.title || "Updated " + updated),
+          element("code", session.sessionId),
         );
-        if (session.result.outcome !== "scanned") continue;
+        row.append(identity);
+        card.append(row);
+        const { result } = session;
+        if (result.outcome !== "scanned") {
+          row.append(p(counts(result)));
+          continue;
+        }
+        const stats = element("div");
+        stats.className = "atlas-stats";
+        for (const key of ["reviewed", "deferred", "excluded"] as const) {
+          const stat = element("span", ` ${key}`);
+          stat.prepend(element("strong", String(result[key])));
+          stats.append(stat);
+        }
+        row.append(stats);
+        if ("conceptId" in page && "concepts" in result)
+          identity.append(
+            element(
+              "small",
+              `Matches: ${result.concepts[page.conceptId]?.matched ?? 0}`,
+            ),
+          );
         const review = element("div");
         const available = ideas();
         const picker = select([
@@ -216,7 +280,11 @@ export function workspace(
             continue;
           }
           card.append(label("Concept", picker));
-          picker.onchange = () => review.replaceChildren();
+          picker.onchange = () => {
+            review.replaceChildren();
+            showTasks(false);
+            toggle.disabled = !picker.selectedIndex;
+          };
         }
         async function load(reopen?: string) {
           const current = idea ?? available[picker.selectedIndex - 1];
@@ -326,7 +394,22 @@ export function workspace(
             review.append(task);
           }
         }
-        card.append(button("Review tasks", () => load()), review);
+        function showTasks(visible: boolean) {
+          review.hidden = !visible;
+          toggle.textContent = visible ? "Hide tasks" : "Review tasks";
+          toggle.setAttribute("aria-expanded", String(visible));
+        }
+        const toggle = button("Review tasks", async () => {
+          if (!review.hasChildNodes()) await load();
+          if (review.hasChildNodes()) showTasks(review.hidden);
+        });
+        showTasks(false);
+        if (idea) row.append(toggle);
+        else {
+          toggle.disabled = true;
+          card.append(toggle);
+        }
+        card.append(review);
       }
       if (page.nextCursor)
         results.append(button("Next sessions", () => preview(page.nextCursor)));
@@ -502,19 +585,34 @@ export function workspace(
   }
   async function jobs() {
     open("Jobs");
+    const rows = await call<BackgroundJob[]>("jobs");
+    const batch = await call<DiscoveryBatch>("batch-status");
+    const active = batch.state === "running" || batch.state === "stopping";
     view.append(
       element("h2", "Discovery jobs"),
       p(
-        "Jobs run one at a time on request. After a restart, interrupted jobs become available when their lease expires.",
+        "A batch runs up to five due attempts, one at a time, even if you close this view. Refresh to see progress. Stopping lets the current job finish.",
       ),
-      button("Run next due job", async () => {
-        const job = await call<BackgroundJob | null>("run");
+      button(active ? "Stop batch" : "Run up to 5 due jobs", async () => {
+        await call(active ? "stop-batch" : "start-batch");
         await jobs();
-        if (!job) status.textContent = "No jobs due.";
       }),
       button("Refresh jobs", jobs),
     );
-    const rows = await call<BackgroundJob[]>("jobs");
+    if (!active)
+      view.append(
+        button("Run next due job", async () => {
+          const job = await call<BackgroundJob | null>("run");
+          await jobs();
+          if (!job) status.textContent = "No jobs due.";
+        }),
+      );
+    if (batch.state !== "idle")
+      view.append(
+        p(
+          `Batch ${batch.state} · ${batch.attempts} attempts. See individual jobs for results.`,
+        ),
+      );
     if (!rows.length)
       view.append(
         p("No jobs yet. Queue discovery after selecting a concept or session."),

@@ -11,6 +11,7 @@ async function smoke(activate) {
     let view,
       approved = false,
       queued = false,
+      batch = "idle",
       ran = false;
     const idea = {
       name: "Test concept",
@@ -89,6 +90,10 @@ async function smoke(activate) {
           queued = true;
           return [];
         }
+        if (i.action === "start-batch") batch = "running";
+        if (i.action === "stop-batch") batch = "stopped";
+        if (["start-batch", "stop-batch", "batch-status"].includes(i.action))
+          return { state: batch, attempts: 0 };
         if (i.action === "jobs" && queued)
           return [
             {
@@ -123,17 +128,39 @@ async function smoke(activate) {
     if (!document.querySelector(".atlas-primary").disabled)
       throw Error("Empty selection enabled");
     await click("Test concept");
+    document.querySelector("details").open = true;
+    const [from, to] = document.querySelectorAll('input[type="date"]');
+    from.value = "2026-12-10";
+    to.value = "2026-12-01";
     await click(action);
+    if (
+      document.activeElement !== to ||
+      document.querySelector(".atlas-session")
+    )
+      throw Error("Invalid range accepted");
+    await click("Clear dates");
+    if (from.value || to.value) throw Error("Dates not reset");
+    await click(action);
+    const panel = document.querySelector(".mastery-atlas");
+    panel.style.width = "280px";
+    if (panel.scrollWidth > panel.clientWidth)
+      throw Error("Narrow layout overflow");
+    panel.style.width = "";
+
     await click("Review tasks");
-    document.querySelector("summary").click();
-    for (const field of document.querySelectorAll("details input")) {
+    document.querySelector(".atlas-results summary").click();
+    for (const field of document.querySelectorAll(".atlas-results details input")) {
       field.value = "Example";
       field.checked = true;
     }
+    await click("Hide tasks");
+    if (document.querySelector(".atlas-results summary").getClientRects().length)
+      throw Error("Tasks still visible");
+    await click("Review tasks");
     await click("Approve scope");
     if (!document.body.textContent.includes("Check proposal"))
       throw Error("No proposal form");
-    const task = document.querySelector("details");
+    const task = document.querySelector(".atlas-results details");
     task.querySelector("textarea").value = "example";
     task.querySelectorAll("select")[1].value = "partial";
     task.querySelector("input[type=checkbox]").click();
@@ -157,6 +184,8 @@ async function smoke(activate) {
       .find((s) => s.textContent === "Discovery jobs")
       .click();
     await click("Queue discovery");
+    await click("Run up to 5 due jobs");
+    await click("Stop batch");
     await click("Run next due job");
     if (!document.body.innerText.includes("completed"))
       throw Error("Job not completed");
@@ -180,7 +209,9 @@ test(
     const path = join(dir, "test.html");
     writeFileSync(
       path,
-      '<!doctype html><body><script type="module">import {activate} from "data:text/javascript;base64,' +
+      "<!doctype html><style>:root{--foreground:#222;--background:white;--border:#aaa}" +
+        readFileSync(join(__dirname, "../dist/styles.css"), "utf8") +
+        '</style><body><script type="module">import {activate} from "data:text/javascript;base64,' +
         bundle +
         '";await (' +
         smoke.toString() +
@@ -199,6 +230,6 @@ test(
       ],
       { encoding: "utf8", timeout: 20000, stdio: ["ignore", "pipe", "pipe"] },
     );
-    assert.match(output.slice(0, 300), /<body>ATLAS_OK<\/body>/);
+    assert.match(output.slice(-300), /<body>ATLAS_OK<\/body>/);
   },
 );

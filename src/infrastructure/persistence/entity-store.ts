@@ -85,7 +85,13 @@ function releaseLease(job: BackgroundJob, status: BackgroundJob["status"], now: 
   return next;
 }
 
-function compareJobs(a: BackgroundJob, b: BackgroundJob): number {
+const priorityWindowMs = 60_000;
+
+function compareJobs(a: BackgroundJob, b: BackgroundJob, now: number): number {
+  // Backdated requests and time spent waiting for a retry are not time spent ready.
+  const readyA = Math.max(a.availableAt, a.updatedAt);
+  const readyB = Math.max(b.availableAt, b.updatedAt);
+  if (Math.min(readyA, readyB) <= now - priorityWindowMs && readyA !== readyB) return readyA - readyB;
   return b.priority - a.priority || a.availableAt - b.availableAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 }
 
@@ -217,7 +223,7 @@ export class AtomicJsonEntityStore implements EntityStore, JobStore {
           (jobs ??= new Map(state.jobs)).set(job.id, job);
         }
         if ((job.status === "pending" || job.status === "retry_wait") && job.availableAt <= now
-          && (!due || compareJobs(job, due) < 0)) due = job;
+          && (!due || compareJobs(job, due, now) < 0)) due = job;
       }
       if (!due) return jobs ? { next: { ...state, jobs }, result: null } : { result: null };
       const job: BackgroundJob = {

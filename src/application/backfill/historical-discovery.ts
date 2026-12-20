@@ -2,13 +2,14 @@ import type { AssessableEntity, Rubric } from "../../domain/entities";
 import { UnsupportedHostOperationError, type HostSession, type SessionReader, type SessionSummary } from "../../host/adapter";
 import { classifyAssessmentSource } from "../assessment/source-eligibility";
 import { resolveReviewedTaskScope } from "../assessment/task-scope";
-import type { BackgroundJob, HistoricalDiscoveryResult, JobRequest, JobStore } from "../jobs";
+import type { BackgroundJob, HistoricalDiscoveryResult, JobLease, JobRequest, JobStore } from "../jobs";
 
 const jobType = "historical_discovery";
 const leaseMs = 60_000;
 const maxMessages = 2_000;
 const identifier = /^[^\u0000-\u001f]{1,512}$/u;
 
+class LostDiscoveryLease extends Error {}
 export class ReviewRevisionChangedError extends Error {}
 
 export interface HistoricalSessionRequest {
@@ -285,9 +286,10 @@ export class HistoricalDiscovery {
     } else {
       let result: HistoricalDiscoveryResult;
       try {
-        result = await this.scanWholeSession(job.payload, signal);
+        result = await this.scanWholeSession(job.payload, lease, signal);
       } catch (error) {
         signal?.throwIfAborted();
+        if (error instanceof LostDiscoveryLease) return this.jobs.getJob(job.id);
         if (error instanceof UnsupportedHostOperationError) await this.jobs.failJob(lease, "unsupported");
         else if (error instanceof ReviewRevisionChangedError) await this.jobs.failJob(lease, "invalid_input");
         else if (job.attemptCount >= job.maxAttempts) await this.jobs.failJob(lease, "discovery");
@@ -321,20 +323,30 @@ export class HistoricalDiscovery {
     return unchanged ? conceptResult(scan, target.conceptId, target.conceptVersion) : { outcome: "concept_changed" };
   }
 
-  private async scanWholeSession(target: SessionTarget, signal?: AbortSignal): Promise<HistoricalDiscoveryResult> {
-    const scan = await this.scanSession(target, signal);
+  private async ensureCurrent(lease: JobLease): Promise<void> {
+    const job = await this.jobs.getJob(lease.id);
+    if (job?.status !== "running" || job.attemptCount !== lease.attemptCount || (job.leaseExpiresAt ?? 0) <= this.now()) {
+      throw new LostDiscoveryLease();
+    }
+  }
+
+  private async scanWholeSession(target: SessionTarget, lease: JobLease, signal?: AbortSignal): Promise<HistoricalDiscoveryResult> {
+    const scan = await this.scanSession(target, signal, lease);
     signal?.throwIfAborted();
     return scan.outcome === "scanned" ? sessionResult(scan) : scan;
   }
 
-  private async scanSession(target: SessionTarget, signal?: AbortSignal): Promise<ReviewedSession | UnavailableScan> {
+  private async scanSession(target: SessionTarget, signal?: AbortSignal, lease?: JobLease): Promise<ReviewedSession | UnavailableScan> {
+    if (lease) await this.ensureCurrent(lease);
     signal?.throwIfAborted();
     const session = await this.sessions.getSession(target.sessionId);
+    if (lease) await this.ensureCurrent(lease);
     signal?.throwIfAborted();
     if (!session) return { outcome: "session_missing" };
     if (session.id !== target.sessionId || session.updatedAt !== target.updatedAt) return { outcome: "session_changed" };
     if (session.messages.length > maxMessages) return { outcome: "session_too_large" };
     const review = await this.reviews.read(session.id, target.reviewRevision, signal, session);
+    if (lease) await this.ensureCurrent(lease);
     signal?.throwIfAborted();
     const rubricKey = (entityId: string, rubricId: string, version: number) => JSON.stringify([entityId, rubricId, version]);
     const versions = new Map(review.activeRubrics.filter(rubric => rubric.status === "active" && isVersion(rubric.entityVersion))
