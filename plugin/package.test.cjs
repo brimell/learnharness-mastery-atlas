@@ -730,11 +730,16 @@ test("opt-in draft batches use background cheap slot, pause on unsafe skills and
   });
   assert.equal(calls, 0);
   for (const expected of ["paused", "draft"]) {
-    await app.concepts({ action: "drafting", enabled: true });
+    await app.concepts(
+      expected === "paused"
+        ? { action: "drafting", enabled: true }
+        : { action: "draft-all" },
+    );
     let result;
     for (let i = 0; i < 30; i++) {
       result = await report();
-      if (result.notice || result.snapshot.nodes[1].origin) break;
+      if (result.notice.includes("paused") || result.snapshot.nodes[1].origin)
+        break;
       await new Promise((r) => setTimeout(r, 5));
     }
     assert.equal(result.snapshot.nodes[0].origin, "user");

@@ -461,16 +461,24 @@ export function registerConcepts(
       if (draft) start();
     }, 1000);
   }
-  function start() {
+  function start(remaining?: Set<string>) {
     if (worker || paused || ctx.signal.aborted) return worker;
     drafting = new AbortController();
     const signal = AbortSignal.any([drafting.signal, ctx.signal]);
     worker = (async () => {
       try {
-        for (let batch = 0; batch < 5; batch++) {
-          if (!(await draftBatch(ctx, signal, digest, serialize))) break;
+        for (
+          let batch = 0;
+          remaining ? remaining.size > 0 : batch < 5;
+          batch++
+        ) {
+          if (!(await draftBatch(ctx, signal, digest, serialize, remaining)))
+            break;
           schedule(false);
         }
+        if (remaining && !signal.aborted)
+          notice =
+            "Draft run finished. Statements over 1,000 characters are skipped.";
       } catch {
         if (!signal.aborted) {
           paused = true;
@@ -510,6 +518,13 @@ export function registerConcepts(
       const i = record(input),
         action = String(i?.action);
       if (action === "drafting" && i?.enabled === false) drafting?.abort();
+      if (action === "draft-all") {
+        await worker;
+        paused = false;
+        notice = "Drafting missing checklists…";
+        void start(new Set(ctx.learning.graph().propositions.map((n) => n.id)));
+        return serialize(() => run("report", {}));
+      }
       const result = await serialize(() => run(action, input));
       if (action === "drafting" && i?.enabled === true) {
         paused = false;

@@ -9,12 +9,13 @@ export async function draftBatch(
   signal: AbortSignal,
   digest: Digest,
   serialize: <T>(fn: () => Promise<T>) => Promise<T>,
+  remaining?: Set<string>,
 ) {
   const files = conceptFiles(ctx.dataDirectory, signal);
   async function read() {
     const data = await files.load();
     signal.throwIfAborted();
-    if (!data.drafting) return;
+    if (!remaining && !data.drafting) return;
     const nodes = ctx.learning.graph().propositions;
     return {
       nodes,
@@ -26,7 +27,10 @@ export async function draftBatch(
     if (!state) return [];
     return state.nodes
       .filter(
-        (n) => !state.review.active.has(n.id) && n.statement.length <= 1000,
+        (n) =>
+          (!remaining || remaining.has(n.id)) &&
+          !state.review.active.has(n.id) &&
+          n.statement.length <= 1000,
       )
       .slice(0, 12)
       .map(({ id, statement }) => ({ id, statement }));
@@ -97,5 +101,6 @@ export async function draftBatch(
     }
     await files.save(state.review.data);
   });
+  for (const node of batch) remaining?.delete(node.id);
   return true;
 }

@@ -332,6 +332,11 @@ export async function masteryView(
         "p",
         "Send graph IDs and statements to your LearnHarness cheap model in batches of up to 12, up to five calls per run on activation or graph events. Charges may apply. Refresh to see results.",
       ),
+      el(
+        "p",
+        "Draft all now processes all eligible missing checklists once, beyond the five-call limit. Refresh for progress.",
+      ),
+      button("Draft all now", () => load({ action: "draft-all" })),
       button(report.drafting ? "Disable drafting" : "Enable drafting", () =>
         load({ action: "drafting", enabled: !report.drafting }),
       ),
