@@ -35,8 +35,24 @@ async function smoke(activate) {
       async call(name, i) {
         if (name === "list-ideas") return [idea];
         if (name !== "history") throw Error();
-        if (i.action === "preview")
-          return { token: "token", page: { sessions: [session] } };
+        if (i.action === "sessions")
+          return [{ id: "s", title: "Lesson", updatedAt: 1 }];
+        if (i.action === "preview") {
+          if (i.sessionId === "s" && !i.concept)
+            return { token: "token", page: { sessions: [session] } };
+          if (i.concept === "x" && !i.sessionId)
+            return {
+              token: "token",
+              page: { conceptId: "node:x", sessions: [session] },
+            };
+          throw Error("Wrong scope");
+        }
+        if (
+          i.action === "assess" &&
+          i.confirm &&
+          i.citation.quote === "example"
+        )
+          return "partial";
         if (i.action === "tasks")
           return {
             version: 1,
@@ -69,7 +85,7 @@ async function smoke(activate) {
           ];
           return true;
         }
-        if (i.action === "enqueue" && i.selection[0]?.conceptId === "node:x") {
+        if (i.action === "enqueue" && i.selection[0]?.sessionId === "s") {
           queued = true;
           return [];
         }
@@ -103,9 +119,11 @@ async function smoke(activate) {
       button.click();
       await tick();
     }
+    const action = "Backfill mastery from selection";
+    if (!document.querySelector(".atlas-primary").disabled)
+      throw Error("Empty selection enabled");
     await click("Test concept");
-    await click("Explore history");
-    await click("Preview by session");
+    await click(action);
     await click("Review tasks");
     document.querySelector("summary").click();
     for (const field of document.querySelectorAll("details input")) {
@@ -115,9 +133,30 @@ async function smoke(activate) {
     await click("Approve scope");
     if (!document.body.textContent.includes("Check proposal"))
       throw Error("No proposal form");
-    await click("Preview by session");
-    document.querySelectorAll("input[type=checkbox]")[1].click();
-    await click("Queue selected sessions");
+    const task = document.querySelector("details");
+    task.querySelector("textarea").value = "example";
+    task.querySelectorAll("select")[1].value = "partial";
+    task.querySelector("input[type=checkbox]").click();
+    await click("Save assessment");
+    if (!task.innerText.includes("Saved")) throw Error("Not saved");
+    await click("Sessions");
+    const choose = (picker) => {
+      picker.selectedIndex = 1;
+      picker.dispatchEvent(new Event("change"));
+    };
+    const sessionPicker = document.querySelector("select");
+    if (!sessionPicker.innerText.includes("Lesson"))
+      throw Error("Missing session title");
+    choose(sessionPicker);
+    await click(action);
+    choose(document.querySelector("select"));
+    await click("Review tasks");
+    if (!document.body.textContent.includes("Explain"))
+      throw Error("Missing tasks");
+    [...document.querySelectorAll("summary")]
+      .find((s) => s.textContent === "Discovery jobs")
+      .click();
+    await click("Queue discovery");
     await click("Run next due job");
     if (!document.body.innerText.includes("completed"))
       throw Error("Job not completed");

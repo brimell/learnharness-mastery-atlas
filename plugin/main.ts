@@ -16,33 +16,28 @@ function mount(root: HTMLElement, signal: AbortSignal, ctx: PluginFrontendContex
   const status = element("p");
   status.setAttribute("role", "status");
   const list = element("ul");
-  const detail = element("section");
+  const detail = element("div");
   const pager = element("div");
   const previous = element("button", "Previous");
   const next = element("button", "Next");
   previous.type = next.type = "button";
   pager.append(previous, next);
   const refreshSlot = element("div");
-  browse.append(element("h2", "1. Browse concepts"), label, refreshSlot, status, list, pager);
-  const browser = element("div");
-  browser.append(element("p", "Explore concepts from your LearnHarness graph. A graph concept is not evidence of what you know."), browse, detail);
+  browse.append(label, refreshSlot, status, list, pager, detail);
   root.append(panel);
 
   let ideas: GraphIdea[] = [];
   let selected: string | undefined;
-  const explore = workspace(ctx, signal, panel, browser, () => ideas.find(i => i.id === selected));
+  const backfill = workspace(ctx, signal, panel, browse, () => ideas);
   let page = 0;
   let loading = false;
   let error = false;
   let disposed = false;
   function renderDetail(): void {
     const idea = ideas.find(item => item.id === selected);
-    detail.replaceChildren(element("h2", "2. Inspect a concept"));
-    if (!idea) {
-      detail.append(element("p", "Choose a concept to see its source statement."));
-      return;
-    }
-    detail.append(element("h3", idea.name), element("p", idea.statement), element("p", "Unassessed — discovery is not evidence."), explore());
+    detail.replaceChildren();
+    if (idea) detail.append(element("h3", idea.name), element("p", idea.statement));
+    detail.append(backfill(idea));
   }
   function renderList(): void {
     const query = search.value.trim().toLowerCase();
@@ -95,9 +90,9 @@ function mount(root: HTMLElement, signal: AbortSignal, ctx: PluginFrontendContex
     }
   }
   const refreshButton = ctx.ui.mountButton(refreshSlot, { label: "Refresh concepts", onClick: refresh }, { signal });
-  search.addEventListener("input", () => { page = 0; renderList(); });
-  previous.addEventListener("click", () => { page--; renderList(); if (previous.disabled) next.focus(); });
-  next.addEventListener("click", () => { page++; renderList(); if (next.disabled) previous.focus(); });
+  search.addEventListener("input", () => { page = 0; selected = undefined; renderList(); renderDetail(); });
+  previous.addEventListener("click", () => { page--; selected = undefined; renderList(); renderDetail(); if (previous.disabled) next.focus(); });
+  next.addEventListener("click", () => { page++; selected = undefined; renderList(); renderDetail(); if (next.disabled) previous.focus(); });
   renderDetail();
   void refresh();
   return () => {

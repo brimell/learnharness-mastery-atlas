@@ -6,4 +6,4 @@ title: Evidence interpretation and assessment
 
 The design distinguishes demonstrated, partial and not-demonstrated outcomes from uncertainty and assistance. Assisted performance must not be credited as independent performance. Contradictory evidence and original timestamps should be preserved. A model’s inability to find evidence does not establish a deficiency.
 
-The experimental UI extracts native candidates on demand, accepts manual rubric criteria and checks citation provenance. It does not generate rubrics automatically, persist evidence or assess learners.
+Guided backfill accepts manual rubric criteria and checks citation provenance. A reviewer must explicitly confirm an outcome to save it. The projection covers only the reviewed task and criterion, not overall mastery. See [ADR 0006](../../architecture/decisions/0006-guided-backfill/).
