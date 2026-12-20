@@ -58,11 +58,19 @@ const proposition = { ...idea, createdAt, provenance: ["not stored"] };
 function startBackend(dataDirectory, graph, sessions = {}, inference) {
   const controller = new AbortController();
   const handlers = new Map();
+  let tools;
   const cleanups = [];
   activate({
     dataDirectory,
     signal: controller.signal,
     learning: { graph, ...sessions },
+    registerTools(value) {
+      tools = value;
+      return () => {
+        tools = undefined;
+      };
+    },
+    registerInstructions: () => () => {},
     inference,
     handle: (name, handler) => {
       handlers.set(name, handler);
@@ -72,6 +80,8 @@ function startBackend(dataDirectory, graph, sessions = {}, inference) {
   });
   return {
     history: handlers.get("history"),
+    concepts: handlers.get("concepts"),
+    tools: (chatId) => tools.create({ chatId }),
     list: handlers.get("list-ideas"),
     abort: () => controller.abort(),
     async stop() {
@@ -558,4 +568,93 @@ test("approved scopes require opt-in and keep their rubric when automatically as
   assert.equal(assessment.assistance, "unknown");
   assert.equal(assessment.timestamp, Date.parse(createdAt) + 1);
   assert.doesNotMatch(JSON.stringify(rows), /Private answer/);
+});
+
+test("tutor checks bind to saved answers, respect calibration, and revalidate at report time", async (t) => {
+  const dir = await scratch(t);
+  let session = savedResponse();
+  const node = {
+    ...proposition,
+    createdAt: "2026-01-02T00:00:00Z",
+    provenance: [{ chatId: "session", messageId: "pose" }],
+  };
+  const app = startBackend(dir, () => ({ propositions: [node] }), {
+    getSession: (id) => (id === "session" ? session : null),
+  });
+  t.after(() => app.stop());
+  const call = async (name, input = {}, signal) =>
+    (
+      await app
+        .tools("session")
+        .find((x) => x.name === "mastery_" + name)
+        .execute("t", input, signal)
+    ).details;
+  assert.equal(app.tools("session").length, 6);
+  assert.equal(
+    (await call("pending_assessments")).nodes[0].candidates[0].sourceMessageId,
+    "answer",
+  );
+  assert.equal((await call("list_sources"))[0].sourceMessageId, "answer");
+  const input = {
+    nodeId: "n_1",
+    rubric: ["Describe", "Apply"],
+    hints: false,
+    revealed: false,
+    skills: [{ skill: "Describe", shown: true, observed: "Private answer" }],
+  };
+  session.messages[1].details.correct = false;
+  await assert.rejects(call("assess_answer", input));
+  delete session.messages[1].details.correct;
+  await assert.rejects(call("assess_answer", input, AbortSignal.abort()));
+  await assert.rejects(
+    call("assess_answer", {
+      ...input,
+      skills: [{ ...input.skills[0], observed: "Private prompt" }],
+    }),
+  );
+  assert.equal((await call("query_nodes")).nodes[0].origin, null);
+  assert.equal((await call("assess_answer", input)).nodes[0].level, "partial");
+  await call("assess_answer", input);
+  assert.equal((await call("pending_assessments")).nodes.length, 0);
+  const report = async () =>
+    (await app.concepts({ action: "report" })).snapshot.nodes[0];
+  const current = await report();
+  assert.equal(current.evidence.length, 1);
+  const config = {
+    action: "configure",
+    nodeId: "n_1",
+    revision: current.revision,
+    facets: input.rubric,
+    prerequisites: [],
+    approve: true,
+  };
+  await app.concepts(config);
+  await assert.rejects(app.concepts(config));
+  await assert.rejects(
+    call("calibrate_node", {
+      nodeId: "n_1",
+      facets: ["Apply", "Compare"],
+      reason: "Different task",
+    }),
+  );
+  await call("record_evidence", {
+    nodeId: "n_1",
+    sourceMessageId: "answer",
+    facet: "Apply",
+    correct: false,
+    observed: "answer",
+    hints: false,
+    revealed: false,
+    selfReport: false,
+  });
+  assert.equal((await report()).level, "not_demonstrated");
+  session.messages[1].details.text = "changed";
+  assert.equal((await report()).level, "unassessed");
+  session = null;
+  assert.equal((await report()).level, "unassessed");
+  for (const name of ["concept-checks.json", "mastery-snapshot.json"])
+    assert.doesNotMatch(
+      await readFile(join(dir, name), "utf8"),
+      /Private answer|Private prompt/,
+    );
 });

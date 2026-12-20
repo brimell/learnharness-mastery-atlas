@@ -101,3 +101,14 @@ export function reviewSettings(directory: string, signal: AbortSignal) {
     },
   };
 }
+
+import {validateLedger, type Ledger} from '../src/application/assessment/concept-review';
+export function conceptFiles(directory:string,signal:AbortSignal){
+ const fs=files(directory,signal);
+ const path=join(directory,'concept-checks.json');
+ return {
+ async load():Promise<Ledger>{const raw=await fs.readFile(path);return raw===null?{schemaVersion:1,rubrics:[],checks:[],drafting:false}:validateLedger(JSON.parse(raw))},
+ async save(data:Ledger){await replaceJson(fs,path,validateLedger(data))},
+ async snapshot(value:unknown){const output=join(directory,'mastery-snapshot.json');if(await fs.readFile(output)!==JSON.stringify(value))await replaceJson(fs,output,value)}
+ };
+}

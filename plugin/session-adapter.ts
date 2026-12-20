@@ -147,7 +147,7 @@ function questionAnswer(message: NativeMessage, occurrence: HostToolOccurrence, 
   };
 }
 
-function projectMessages(record: NativeSession, signal: AbortSignal): HostMessage[] {
+export function projectMessages(record: NativeSession, signal: AbortSignal): HostMessage[] {
   const seen = new Set<string>();
   const calls = new Map<string, { position: number; settled: boolean; occurrence: HostToolOccurrence; args: unknown } | null>();
   const results = new Map<string, number | null>();
