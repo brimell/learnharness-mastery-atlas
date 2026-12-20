@@ -29,6 +29,7 @@ test("packaged frontend contributes a sidebar action that opens its registered v
   });
   assert.equal(placements[0].location, "sidebar");
   assert.equal(placements[0].actionId, actions[0].id);
+  assert.match(actions[0].icon, /^<svg\b/);
   actions[0].run();
   assert.deepEqual(opened, [views[0].id]);
   for (const dispose of cleanups.reverse()) dispose();
