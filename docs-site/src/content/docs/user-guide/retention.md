@@ -2,4 +2,4 @@
 title: Retention
 ---
 
-**Planned.** Retention modelling and review scheduling are not available. The design separates current understanding from evidence of later recall; an interval scheduler has not been implemented or educationally validated.
+**Mastery → Review due only** shows concepts where at least one skill's most recent independent demonstration was 45 days ago or longer. This is a reminder, not a finding of forgetting. Unassessed skills are not overdue. An adaptive interval scheduler is not implemented or educationally validated.

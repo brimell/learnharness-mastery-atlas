@@ -50,6 +50,27 @@ async function smoke(activate) {
               aliases: [`Alias-${n}`],
             })),
           ];
+        if (name === "concepts")
+          return {
+            drafting: false,
+            notice: "",
+            snapshot: {
+              nodes: [
+                {
+                  ...idea,
+                  folder: "Example folder",
+                  level: "unassessed",
+                  confidence: "insufficient",
+                  lastStudiedAt: null,
+                  assessedCriteria: 0,
+                  applicableCriteria: 0,
+                  items: [],
+                  evidence: [],
+                  prerequisites: [],
+                },
+              ],
+            },
+          };
         if (name !== "history") throw Error();
         if (i.action === "review-mode") return humanReview;
         if (i.action === "set-review-mode")
@@ -300,6 +321,14 @@ async function smoke(activate) {
     await click("Run next due job");
     if (!document.body.innerText.includes("completed"))
       throw Error("Job not completed");
+    await click("Mastery");
+    const folder = document.querySelector(".atlas-mastery-columns details");
+    if (!folder || folder.open) throw Error("Expected closed mastery folders");
+    search("Test concept");
+    await click("Test concept · — · —");
+    if (!document.body.innerText.includes("Override calibration"))
+      throw Error("Missing checklist");
+    await click("Close details");
     dispose();
     if (document.querySelector(".mastery-atlas")) throw Error("Leaked panel");
     document.body.textContent = "ATLAS_OK";

@@ -1,3 +1,4 @@
+import { masteryView } from './mastery-view';
 import type { PluginFrontendContext } from "index";
 import type { DiscoveryBatch, GraphIdea } from "./backend";
 import type { TaskPage } from "./history";
@@ -847,6 +848,12 @@ export function workspace(
   nav.append(
     button("Concepts", () => open("Concepts")),
     button("Sessions", sessions),
+    button("Mastery", async () => {
+      open("Mastery");
+      const root = element("div");
+      view.append(root);
+      await masteryView(ctx, root, button, signal);
+    }, "Could not load mastery. Check saved sessions and plugin data, then reopen Mastery."),
     button("Reviews", reviews),
     button("Jobs", jobs),
   );
