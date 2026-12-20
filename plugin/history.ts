@@ -1,9 +1,11 @@
+import { automaticReview } from "./automatic-review";
 import { createHash, randomUUID } from "node:crypto";
 import type { PluginBackendContext } from "index";
 import {
   tasks,
   catalog,
   validApproval,
+  assessedApproval,
   checkProposal,
   reviewedLevel,
   type Approval,
@@ -18,7 +20,7 @@ import {
 import { stableEntityId } from "../src/domain/entities";
 import type { AtomicJsonEntityStore } from "../src/infrastructure/persistence/entity-store";
 import { createSessionReader } from "./session-adapter";
-import { reviewFile } from "./entity-persistence";
+import { reviewFile, reviewSettings } from "./entity-persistence";
 
 const digest = (x: unknown) =>
   createHash("sha256").update(JSON.stringify(x)).digest("hex");
@@ -33,6 +35,7 @@ export function history(
 ) {
   const { signal } = ctx;
   const reader = createSessionReader(ctx);
+  const settings = reviewSettings(ctx.dataDirectory, signal);
   const file = reviewFile(ctx.dataDirectory, signal);
   async function state() {
     const rows = await file.load();
@@ -70,6 +73,8 @@ export function history(
     signal.throwIfAborted();
     const i = record(input);
     if (!i) throw Error("Expected a history operation");
+    if (i.action === "review-mode") return settings.load();
+    if (i.action === "set-review-mode") return settings.save(i.humanReview);
     if (i.action === "sessions") {
       const list = [];
       for await (const item of reader.listSessions({ includeTitle: true })) list.push(item);
@@ -104,7 +109,7 @@ export function history(
               signal,
             );
       plan = { token: randomUUID(), revision, page };
-      return { token: plan.token, page };
+      return { token: plan.token, page, humanReview: await settings.load() };
     }
     if (i.action === "enqueue") {
       if (!plan || plan.token !== i.token || revision !== plan.revision)
@@ -137,8 +142,10 @@ export function history(
         signal,
       );
     }
-    if (!["tasks", "approve", "check", "assess"].includes(String(i.action)))
+    if (!["automatic", "tasks", "approve", "check", "assess"].includes(String(i.action)))
       throw Error("Unknown history operation");
+    if ((await settings.load()) !== (i.action !== "automatic"))
+      throw Error("Review mode changed; preview again");
     const seen = plan?.page.sessions.find((s) => s.sessionId === i.sessionId);
     if (!seen || seen.result.outcome !== "scanned" || i.token !== plan?.token)
       throw Error("Preview session first");
@@ -166,6 +173,31 @@ export function history(
         a.entityId === entity.id &&
         a.version === entity.version,
     );
+    if (i.action === "automatic") {
+      const offset = i.offset ?? 0;
+      if (typeof offset !== "number" || !Number.isSafeInteger(offset) || offset < 0)
+        throw Error("Invalid task offset");
+      const reviewed = new Set(matching.map(a => a.digest));
+      const pending = [];
+      let next = offset;
+      while (next < candidates.length && pending.length < 5) {
+        const candidate = candidates[next++]!;
+        if (!reviewed.has(candidate.digest)) pending.push(candidate);
+      }
+      const result = await automaticReview(ctx, entity, session, pending, digest);
+      if (result.missingModel) return { missingModel: true };
+      if (result.rows.length) {
+        const fresh = await reader.getSession(session.id);
+        const concept = ctx.learning.graph().propositions.find(p => p.id === entity.hostId);
+        if (!fresh || digest(fresh) !== digest(session) || !concept ||
+            concept.name !== entity.title || concept.statement !== entity.description)
+          throw Error("Selection changed during review");
+        await file.save([...rows, ...result.rows]);
+      }
+      return { saved: result.rows.length, failed: result.failed,
+        skipped: pending.length - result.rows.length - result.failed,
+        next: next < candidates.length ? next : null };
+    }
     if (i.action === "tasks")
       return {
         version: entity.version,
@@ -187,15 +219,7 @@ export function history(
       const checked = checkProposal(session, prior, i, digest);
       if (i.action === "check") return checked;
       if (prior.assessment || i.confirm !== true) throw Error("Confirm a new assessment");
-      const updated = {
-        ...prior,
-        assessment: {
-          ...checked.observation,
-          citationDigest: digest([checked.proposal.targets[0]!.citations, checked.support,
-            checked.assistance === "unknown" ? null : record(i.support)?.quote]),
-        },
-      };
-      if (!validApproval(updated)) throw Error("Invalid assessment");
+      const updated = assessedApproval(prior, checked, digest, record(i.support)?.quote);
       await file.save(rows.map((row) => row === prior ? updated : row));
       return reviewedLevel(updated);
     }

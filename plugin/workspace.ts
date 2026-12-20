@@ -203,7 +203,8 @@ export function workspace(
       ? { concept: idea.id, ...bounds }
       : { sessionId: selected!.id };
     async function preview(cursor?: string) {
-      const { token, page } = await call<{
+      const { token, page, humanReview } = await call<{
+        humanReview: boolean;
         token: string;
         page: HistoricalSessionPreview | HistoricalDiscoveryPreview;
       }>("preview", { ...filters, ...(cursor ? { cursor } : {}) });
@@ -223,9 +224,11 @@ export function workspace(
       }
       results.append(
         p(
-          idea
-            ? "Review saved tasks that test this concept. Only confirmed outcomes are saved."
-            : "Choose the concept tested by a task, then review the response.",
+          !humanReview
+            ? "Run automatic review to send up to five eligible tasks, learner responses and the selected concept to your LearnHarness cheap model. Charges may apply. Results are saved in Reviews."
+            : idea
+              ? "Review saved tasks that test this concept. Only confirmed outcomes are saved."
+              : "Choose the concept tested by a task, then review the response.",
         ),
       );
       for (const session of page.sessions) {
@@ -285,6 +288,65 @@ export function workspace(
             showTasks(false);
             toggle.disabled = !picker.selectedIndex;
           };
+        }
+        if (!humanReview) {
+          let offset = 0;
+          const run = button(
+            "Run automatic review",
+            async () => {
+              const current = idea ?? available[picker.selectedIndex - 1];
+              if (!current) return;
+              picker.disabled = true;
+              try {
+                const outcome = await call<
+                  | { missingModel: true }
+                  | {
+                      saved: number;
+                      skipped: number;
+                      failed: number;
+                      next: number | null;
+                    }
+                >("automatic", {
+                  token,
+                  sessionId: session.sessionId,
+                  concept: current.id,
+                  offset,
+                });
+                if ("missingModel" in outcome) {
+                  review.textContent =
+                    "Configure the cheap model in LearnHarness or enable human review in Mastery Atlas settings.";
+                  return;
+                }
+                const { saved, skipped, failed, next } = outcome;
+                review.textContent =
+                  saved + skipped + failed === 0
+                    ? "No new eligible tasks for this concept."
+                    : `${saved} saved · ${skipped} skipped · ${failed} failed` +
+                      (failed
+                        ? ". Check your cheap model or try human review in settings."
+                        : "");
+                if (saved) {
+                  stats.replaceChildren(p("Select again to refresh counts."));
+                  identity.querySelector("small")?.remove();
+                }
+                offset = next ?? 0;
+                run.textContent =
+                  next === null ? "Run automatic review" : "Review next tasks";
+              } finally {
+                picker.disabled = false;
+              }
+            },
+            "Could not review. Check your cheap model and refresh the selection.",
+          );
+          run.disabled = !idea;
+          picker.onchange = () => {
+            offset = 0;
+            review.replaceChildren();
+            run.textContent = "Run automatic review";
+            run.disabled = !picker.selectedIndex;
+          };
+          card.append(run, review);
+          continue;
         }
         async function load(reopen?: string) {
           const current = idea ?? available[picker.selectedIndex - 1];
@@ -425,7 +487,7 @@ export function workspace(
             .map((s) => ({ sessionId: s.sessionId }));
           if (!("conceptId" in page) && !selection.length) {
             status.textContent =
-              "No reviewed concepts. After approving a task, select the session again.";
+              "No reviewed concepts. After reviewing a task, select the session again.";
             return;
           }
           await call("enqueue", { token, selection });
@@ -559,6 +621,7 @@ export function workspace(
         p(
           `${row.dimension} · ${row.entityId} v${row.version} · ${row.sessionId} / ${row.messageId}`,
         ),
+        p(row.reviewer ? "Automatic review · cheap model" : "Human review"),
         p("Example: " + row.example),
         p(
           row.assessment

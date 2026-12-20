@@ -1,6 +1,6 @@
 # Mastery Atlas
 
-Mastery Atlas is a **LearnHarness plugin** for reviewing past learning. Choose a **Concept** or **Session**, then click **Backfill mastery from selection**. Review a saved task and confirm a cited outcome to save a local criterion assessment. No automatic grading or model calls. See the [workflow guide](docs-site/src/content/docs/user-guide/retrospective-assessment.md).
+Mastery Atlas is a **LearnHarness plugin** for reviewing past learning. Choose a **Concept** or **Session**, then click **Backfill mastery from selection**. Run automatic review with the LearnHarness cheap model, or enable human review in Mastery Atlas settings. See the [workflow guide](docs-site/src/content/docs/user-guide/retrospective-assessment.md).
 
 **Read the [Mastery Atlas documentation](https://brimell.github.io/learnharness-mastery-atlas/)** for setup, methodology, architecture and project status.
 
@@ -48,11 +48,11 @@ The ignore rules intentionally exclude local secrets/configuration such as `.env
 
 A future manual package install uses `<plugins-directory>/learnharness-mastery-atlas/dist/`; extract the contents of the release ZIP into that `dist/` directory. Refresh the plugin list and enable it. New Community plugins are expected to be disabled by default. When updating, replace only `dist/`; preserve the sibling `data/` directory and existing configuration. Restart LearnHarness to load changed code. Do not install or enable a release until it has been tested in a disposable profile.
 
-There are currently no plugin settings or model configuration. The graph preview uses the host-provided plugin data directory for its proposition cache, not for learner responses or evidence.
+Configure the cheap model in LearnHarness. To review locally without model calls, turn on **Use human review for mastery backfill** in Mastery Atlas settings before selecting a session or concept.
 
 ## Privacy and permissions
 
-LearnHarness plugins are trusted local code. Backfill, task review and discovery jobs read saved sessions on demand, not at startup. No network or model is used. Plugin-owned JSON stores graph data, job metadata/counts and local approvals (source identifiers, fingerprints, reviewer-written criteria and examples). Do not paste private responses into rubric fields. Confirmed outcomes, assistance, original response times and citation fingerprints are stored locally in `reviews.json` v2. No transcript text is copied automatically. Back up the data directory before upgrading; older versions cannot read v2.
+LearnHarness plugins are trusted local code. Backfill, task review and discovery jobs read saved sessions on demand, not at startup. Running automatic review sends the selected concept, task context and learner response to the configured provider and may incur charges (up to five requests per run). Plugin-owned JSON stores graph data, job metadata/counts and local approvals (source identifiers, fingerprints, reviewer-written criteria and examples). Do not paste private responses into rubric fields. Validated outcomes, assistance, original response times and citation fingerprints are stored locally in `reviews.json` v2. Generated criteria and examples may contain sensitive text. Back up the data directory before upgrading; older versions cannot read v2.
 
 Any future transcript analysis, model use, network activity, or persistent evidence collection must be explicitly documented and reviewed before release. Do not infer learner mastery from graph presence or from missing evidence.
 
