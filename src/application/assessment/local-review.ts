@@ -1,3 +1,4 @@
+import {isProcess,thinkingEvidence,type CognitiveProcess} from "../../domain/thinking";
 import {
   validateRubric,
   type Rubric,
@@ -34,11 +35,11 @@ export interface Approval {
   dimension: KnowledgeDimension;
   createdAt: number;
   reviewer?: "cheap-v1";
-  assessment?: Observation & { citationDigest: string; reviewer?: "cheap-scope-v1" };
+  assessment?: Observation & { process?: CognitiveProcess; citationDigest: string; reviewer?: "cheap-scope-v1" };
 }
 function validAssessment(a: Approval) {
   const o = a.assessment;
-  return o === undefined || (!!o && o.id === a.digest && o.criterionId === "criterion" &&
+  return o === undefined || (!!o && (o.process === undefined || isProcess(o.process)) && o.id === a.digest && o.criterionId === "criterion" &&
     (o.reviewer === undefined || (o.reviewer === "cheap-scope-v1" && !a.reviewer && o.assistance === "unknown")) &&
     [o.taskFingerprint, o.contextFingerprint, o.citationDigest].every(
       (hash) => typeof hash === "string" && /^[a-f0-9]{64}$/.test(hash),
@@ -225,7 +226,7 @@ export function checkProposal(
   };
   const projection = projectCriterion(criterion, [observation]);
   return {
-    observation,
+    observation: {...observation,...thinkingEvidence(input.process, target.citations.some(c=>c.kind==="selection"))},
     proposal,
     support,
     assistance,

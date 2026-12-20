@@ -1,4 +1,11 @@
 import {
+  isProcess,
+  thinkingEvidence,
+  thinkingProfile,
+  practicePrompt,
+  type CognitiveProcess,
+} from "../../domain/thinking";
+import {
   projectCriterion,
   projectDimension,
   type Observation,
@@ -33,6 +40,7 @@ export interface Answer {
   incorrect: boolean;
 }
 interface Check extends Observation {
+  process?: CognitiveProcess;
   nodeId: string;
   version: number;
   sessionId: string;
@@ -113,6 +121,7 @@ export function validateLedger(data: Ledger) {
     const r = versions.get(c.version);
     requireValid(
       r &&
+        (c.process === undefined || isProcess(c.process)) &&
         r.nodeId === c.nodeId &&
         r.facets.includes(c.criterionId) &&
         text(c.messageId) &&
@@ -295,6 +304,7 @@ export class ConceptReview {
       ]);
       const check: Check = {
         id: key,
+        ...thinkingEvidence(s.process, s.selectionIndex !== undefined),
         nodeId: id,
         version: r.version,
         sessionId: a.sessionId,
@@ -356,6 +366,12 @@ export class ConceptReview {
     );
     return {
       ...summary,
+      thinking: thinkingProfile(evidence),
+      practice: practicePrompt(
+        evidence,
+        reviewDue,
+        r?.prerequisites.map((p) => this.nodes.get(p)?.name).find(Boolean),
+      ),
       reviewDue,
       items,
       lastStudiedAt: evidence[0]?.timestamp ?? null,
@@ -373,7 +389,9 @@ export class ConceptReview {
           assistance,
           fromNode,
           mode,
+          process,
         }) => ({
+          ...(process ? { process } : {}),
           id,
           sessionId,
           messageId,

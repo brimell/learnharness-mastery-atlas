@@ -96,3 +96,36 @@ test("a verified selection is not an authored quote", () => {
   submit({ selectionIndex: 2 });
   assert.equal(s.data.checks.length, 1);
 });
+
+test("Bloom evidence stays process-specific, separates help and changes practice without assigning ranks", () => {
+  const s = make();
+  s.calibrate("a", facets, ["b"], "user");
+  const profile = () => s.profile("a", s.data.checks);
+  assert.match(profile().practice, /depend on “b”/);
+  const submit = (process, extra = {}) =>
+    s.assess(
+      "a",
+      { ...a, timestamp: 49 * 86400000, ...extra },
+      {
+        ...input,
+        hints: !!extra.hint,
+        skills: [
+          { skill: "Describe", shown: true, observed: "answer", process },
+        ],
+      },
+    );
+  assert.throws(() => submit("mastery"));
+  submit("analyze");
+  submit("create", { messageId: "other", hint: true });
+  const p = profile();
+  assert.equal(p.thinking.length, 6);
+  const byProcess = (name) => p.thinking.find((x) => x.process === name);
+  assert.equal(byProcess("analyze").independent.length, 1);
+  assert.equal(byProcess("remember").independent.length, 0);
+  assert.equal(byProcess("create").independent.length, 0);
+  assert.equal(byProcess("create").assisted.length, 1);
+  assert.equal(
+    profile().evidence.filter((e) => e.process === "create").length,
+    1,
+  );
+});
