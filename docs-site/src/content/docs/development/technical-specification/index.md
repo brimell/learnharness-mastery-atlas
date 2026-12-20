@@ -2380,6 +2380,8 @@ Exit criteria:
 - Data survives restart.
 - Jobs recover safely.
 
+For implementation status, see [the roadmap](../../project/roadmap/) and [the host capability matrix](../host-integration/). The LearnHarness 0.9.2 session reader supports on-demand native session reads, local summary filtering, and provenance-aware extraction of built-in question answers and native practice-thinking text. These projections are not assessment evidence on their own. Eligibility, assistance classification, and job integration remain unimplemented.
+
 ### Phase 2 — Assessment engine
 
 Implement:
