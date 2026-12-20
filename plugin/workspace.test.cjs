@@ -39,7 +39,16 @@ async function smoke(activate) {
       placeAction() {},
       ui: { mountButton: () => ({ dispose() {} }) },
       async call(name, i) {
-        if (name === "list-ideas") return [idea];
+        if (name === "list-ideas")
+          return [
+            idea,
+            ...Array.from({ length: 30 }, (_, n) => ({
+              ...idea,
+              id: String(n),
+              name: `Topic ${n}`,
+              aliases: [`Alias-${n}`],
+            })),
+          ];
         if (name !== "history") throw Error();
         if (i.action === "review-mode") return humanReview;
         if (i.action === "set-review-mode")
@@ -51,8 +60,23 @@ async function smoke(activate) {
         )
           return { saved: 1, failed: 0, skipped: 0, next: null };
         if (i.action === "sessions")
-          return [{ id: "s", title: "Lesson", updatedAt: 1 }];
+          return [
+            { id: "s", title: "Lesson", updatedAt: 1 },
+            { id: "t", title: "Other", updatedAt: 0 },
+          ];
         if (i.action === "preview") {
+          if (i.sessionId === "t" && !i.concept)
+            return {
+              humanReview,
+              token: "other",
+              page: { sessions: [{ ...session, sessionId: "t" }] },
+            };
+          if (i.concept === "9" && !i.sessionId && Number.isFinite(i.from))
+            return {
+              humanReview,
+              token: "empty",
+              page: { conceptId: "node:9", sessions: [] },
+            };
           if (i.sessionId === "s" && !i.concept)
             return {
               humanReview,
@@ -146,7 +170,29 @@ async function smoke(activate) {
     const action = "Backfill mastery from selection";
     if (!document.querySelector(".atlas-primary").disabled)
       throw Error("Empty selection enabled");
-    await click("Test concept");
+    const visible = (selector) =>
+      [...document.querySelectorAll(selector)].find(
+        (el) => el.getClientRects().length,
+      );
+    function search(text) {
+      const field = visible("input[type=search]");
+      field.value = text;
+      field.dispatchEvent(new Event("input"));
+    }
+    function check(id) {
+      const box = visible(`.atlas-list input[value="${id}"]`);
+      if (!box) throw Error("Missing row " + id);
+      box.parentElement.click();
+    }
+    check("x");
+    await click("Next");
+    check("9");
+    search("Alias-9");
+    if (
+      !visible(".atlas-list input").checked ||
+      !document.body.innerText.includes("2 selected")
+    )
+      throw Error("Lost concept selection");
     document.querySelector("details").open = true;
     const [from, to] = document.querySelectorAll('input[type="date"]');
     from.value = "2026-12-10";
@@ -159,7 +205,15 @@ async function smoke(activate) {
       throw Error("Invalid range accepted");
     await click("Clear dates");
     if (from.value || to.value) throw Error("Dates not reset");
+    from.value = "2026-12-01";
     await click(action);
+    await click("Next concept");
+    if (
+      !document.body.innerText.includes("Topic 9") ||
+      !document.body.innerText.includes("No saved sessions found")
+    )
+      throw Error("Wrong second concept or lost dates");
+    await click("Previous concept");
     const panel = document.querySelector(".mastery-atlas");
     panel.style.width = "280px";
     if (panel.scrollWidth > panel.clientWidth)
@@ -173,7 +227,7 @@ async function smoke(activate) {
       throw Error("No automatic review");
     const closeSettings = settings(document.body, new AbortController().signal);
     await tick();
-    document.querySelector("input[type=checkbox]").click();
+    visible("input[type=checkbox]").click();
     await tick();
     closeSettings();
     await click("Change selection");
@@ -206,10 +260,22 @@ async function smoke(activate) {
       picker.selectedIndex = 1;
       picker.dispatchEvent(new Event("change"));
     };
-    const sessionPicker = document.querySelector("select");
-    if (!sessionPicker.innerText.includes("Lesson"))
-      throw Error("Missing session title");
-    choose(sessionPicker);
+    search("Lesson");
+    await click("Select all matches");
+    search("");
+    if (visible('.atlas-list input[value="t"]').checked)
+      throw Error("Selected hidden session");
+    check("t");
+    await click(action);
+    await click("Next session");
+    if (document.querySelector(".atlas-session code").innerText !== "t")
+      throw Error("Wrong session");
+    await click("Change selection");
+    if (!document.body.innerText.includes("2 selected"))
+      throw Error("Lost sessions");
+    await click("Clear selection");
+    if (!visible(".atlas-primary").disabled) throw Error("Clear failed");
+    check("s");
     await click(action);
     choose(document.querySelector("select"));
     await click("Review tasks");

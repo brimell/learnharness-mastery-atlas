@@ -17,26 +17,33 @@
   gap: .35rem;
   margin-block: .75rem;
 }
-.mastery-atlas ul {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
-  gap: .35rem;
-  padding: 0;
-  list-style: none;
-}
-.mastery-atlas input,
-.mastery-atlas li button,
-.mastery-atlas section > div > button {
+.mastery-atlas input {
   color: inherit;
   background: var(--background);
   border: 1px solid var(--border);
   border-radius: .35rem;
   padding: .45rem .65rem;
 }
-.mastery-atlas li button {
-  width: 100%;
-  text-align: start;
+.mastery-atlas .atlas-actions input[type=search] { flex: 1 1 12rem; }
+.mastery-atlas .atlas-heading,
+.mastery-atlas .atlas-list label:has(input[type=checkbox]) {
+  display: grid;
+  grid-template-columns: 1rem minmax(0, 1fr) minmax(0, 1fr);
+  gap: .6rem;
+  align-items: center;
+  margin: 0;
+  padding: .45rem .65rem;
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
 }
+.mastery-atlas .atlas-heading { cursor: default; font-size: .85em; font-weight: 600; }
+.mastery-atlas .atlas-heading span:first-child { grid-column: 2; }
+.mastery-atlas .atlas-list { max-height: 45vh; overflow: auto; margin-bottom: .5rem; }
+.mastery-atlas .atlas-list input { margin: 0; }
+.mastery-atlas .atlas-list :is(span,small) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mastery-atlas .atlas-list small { opacity: .8; font-variant-numeric: tabular-nums; }
+.mastery-atlas .atlas-list label:hover { background: color-mix(in srgb, currentColor 6%, transparent); }
+.mastery-atlas .atlas-list label:has(:checked) { background: var(--accent, color-mix(in srgb, currentColor 12%, transparent)); }
 .mastery-atlas button[aria-pressed="true"] {
   border-color: currentColor;
   font-weight: 600;

@@ -106,20 +106,79 @@ export function workspace(
     for (const tab of Array.from(nav.children))
       tab.setAttribute("aria-pressed", String(tab.textContent === name));
   }
-  function backfill(idea?: GraphIdea, session?: SessionSummary) {
+  type Item = GraphIdea | SessionSummary;
+  const title = (item: Item) =>
+    "name" in item ? item.name : item.title || item.id;
+  function picker(
+    container: HTMLElement,
+    kind: "concepts" | "sessions",
+    selected: Set<string>,
+  ) {
+    const concepts = kind === "concepts";
+    const search = input("search");
+    search.placeholder = concepts ? "Search concepts" : "Search sessions";
+    search.setAttribute("aria-label", search.placeholder);
+    const count = element("span");
+    count.setAttribute("role", "status");
+    const list = element("div");
+    list.className = "atlas-list";
+    const heading = element("div");
+    heading.className = "atlas-heading";
+    heading.append(
+      element("span", "Name"),
+      element("span", concepts ? "Statement" : "Updated"),
+    );
+    const tools = element("div");
+    tools.className = "atlas-actions";
+    const detail = element("div");
+    const message = p("");
+    message.setAttribute("role", "status");
+    let rows: Item[] = [],
+      matches: Item[] = [],
+      page = 0;
+    const size = 30;
+    function control(text: string, action: () => void) {
+      const el = element("button", text);
+      el.type = "button";
+      el.onclick = action;
+      return el;
+    }
+    const all = control("Select all matches", () => {
+      for (const item of matches) selected.add(item.id);
+      render();
+    });
+    const clear = control("Clear selection", () => {
+      selected.clear();
+      render();
+    });
+    const pager = element("div");
+    const previous = control("Previous", () => {
+      page--;
+      render();
+      if (previous.disabled) next.focus();
+    });
+    const next = control("Next", () => {
+      page++;
+      render();
+      if (next.disabled) previous.focus();
+    });
+    pager.append(previous, next);
+    tools.append(search, all, clear, count);
+    container.append(tools, message, heading, list, pager, detail);
     const from = input("date"),
       to = input("date");
     const start = button(
       "Backfill mastery from selection",
       async () => {
-        if (!idea && !session) return;
+        const selection = rows.filter((item) => selected.has(item.id));
+        if (!selection.length) return;
         if (!from.reportValidity() || !to.reportValidity()) return;
         if (from.valueAsNumber > to.valueAsNumber) {
           status.textContent = "Choose an end date on or after the start date.";
           to.focus();
           return;
         }
-        await history(idea, session, {
+        await history(selection, 0, {
           ...(from.value
             ? { from: new Date(from.value + "T00:00:00").getTime() }
             : {}),
@@ -131,8 +190,6 @@ export function workspace(
       "Could not load this selection. Refresh and try again.",
     );
     start.className = "atlas-primary";
-    start.disabled = !idea && !session;
-    if (!idea) return start;
     const options = element("details");
     const dates = element("div");
     dates.className = "atlas-dates";
@@ -145,60 +202,94 @@ export function workspace(
       }),
     );
     options.append(element("summary", "Filter sessions by date"), dates);
-    const controls = element("div");
-    controls.append(options, start);
-    return controls;
-  }
-  async function sessions() {
-    open("Sessions");
-    const rows = await call<SessionSummary[]>("sessions");
-    if (!rows.length) {
-      view.append(p("No saved sessions yet."));
-      return;
-    }
-    const search = input("search");
-    const picker = element("select");
-    const action = element("div");
+    if (concepts) container.append(options);
+    container.append(start);
     function update() {
-      action.replaceChildren(
-        backfill(
-          undefined,
-          rows.find((row) => row.id === picker.value),
-        ),
-      );
+      start.disabled = clear.disabled = !selected.size;
+      all.disabled = matches.every((item) => selected.has(item.id));
+      count.textContent = `${matches.length} ${kind} · ${selected.size} selected`;
+      detail.replaceChildren();
+      if (concepts && selected.size === 1) {
+        const item = rows.find((item) => selected.has(item.id));
+        if (item && "statement" in item)
+          detail.append(element("h3", item.name), p(item.statement));
+      }
+    }
+    function render() {
+      const offset = page * size;
+      list.replaceChildren();
+      for (const item of matches.slice(offset, offset + size)) {
+        const box = input("checkbox");
+        box.checked = selected.has(item.id);
+        box.value = item.id;
+        box.onchange = () => {
+          if (box.checked) selected.add(item.id);
+          else selected.delete(item.id);
+          update();
+        };
+        const row = element("label");
+        const name = element("span", title(item));
+        const info = element(
+          "small",
+          "statement" in item ? item.statement : date(item.updatedAt),
+        );
+        name.title = `${title(item)} · ${item.id}`;
+        info.title = info.textContent ?? "";
+        row.append(box, name, info);
+        list.append(row);
+      }
+      if (!matches.length)
+        list.append(
+          p(
+            rows.length
+              ? `No matching ${kind}.`
+              : concepts
+                ? "No concepts in the graph."
+                : "No saved sessions yet.",
+          ),
+        );
+      previous.disabled = page === 0;
+      next.disabled = offset + size >= matches.length;
+      pager.hidden = matches.length <= size;
+      update();
     }
     function filter() {
       const query = search.value.trim().toLowerCase();
-      const matches = rows.filter((row) =>
-        [row.title, row.id].some((text) => text?.toLowerCase().includes(query)),
+      matches = rows.filter((item) =>
+        [
+          title(item),
+          item.id,
+          ...("statement" in item ? [item.statement, ...item.aliases] : []),
+        ].some((text) => text.toLowerCase().includes(query)),
       );
-      picker.replaceChildren(
-        new Option(
-          matches.length ? "Choose a session" : "No matching sessions",
-          "",
-        ),
-      );
-      for (const row of matches)
-        picker.append(
-          new Option(`${row.title || row.id} · ${date(row.updatedAt)}`, row.id),
-        );
-      picker.disabled = !matches.length;
-      update();
+      page = 0;
+      render();
     }
     search.oninput = filter;
-    picker.onchange = update;
-    filter();
-    view.append(
-      label("Search sessions", search),
-      label("Saved session", picker),
-      action,
-    );
+    return (items: Item[], notice = "") => {
+      rows = items;
+      const ids = new Set(rows.map((item) => item.id));
+      for (const id of selected) if (!ids.has(id)) selected.delete(id);
+      message.textContent = notice;
+      filter();
+    };
+  }
+  const selectedSessions = new Set<string>();
+  async function sessions() {
+    open("Sessions");
+    const rows = await call<SessionSummary[]>("sessions");
+    const container = element("section");
+    view.append(container);
+    picker(container, "sessions", selectedSessions)(rows);
   }
   async function history(
-    idea: GraphIdea | undefined,
-    selected: SessionSummary | undefined,
+    selection: Item[],
+    index: number,
     bounds: { from?: number; to?: number },
   ) {
+    const item = selection[index]!;
+    const idea = "name" in item ? item : undefined;
+    const selected = "name" in item ? undefined : item;
     const filters = idea
       ? { concept: idea.id, ...bounds }
       : { sessionId: selected!.id };
@@ -211,13 +302,28 @@ export function workspace(
       open("Backfill");
       const results = element("div");
       results.className = "atlas-results";
-      view.append(
+      const actions = element("div");
+      actions.className = "atlas-actions";
+      actions.append(
         button("Change selection", () =>
           idea ? open("Concepts") : sessions(),
         ),
-        element("h2", idea?.name ?? selected?.title ?? selected!.id),
-        results,
       );
+      if (selection.length > 1) {
+        const kind = idea ? "concept" : "session";
+        if (index > 0)
+          actions.append(
+            button(`Previous ${kind}`, () =>
+              history(selection, index - 1, bounds),
+            ),
+          );
+        actions.append(element("span", `${index + 1} of ${selection.length}`));
+        if (index + 1 < selection.length)
+          actions.append(
+            button(`Next ${kind}`, () => history(selection, index + 1, bounds)),
+          );
+      }
+      view.append(actions, element("h2", title(item)), results);
       if (!page.sessions.length) {
         results.append(p("No saved sessions found."));
         return;
@@ -723,5 +829,6 @@ export function workspace(
     button("Jobs", jobs),
   );
   open("Concepts");
-  return backfill;
+  const concepts = picker(browser, "concepts", new Set());
+  return (notice: string) => concepts(ideas(), notice);
 }
