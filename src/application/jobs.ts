@@ -10,7 +10,7 @@ export interface JobRequest {
 }
 
 export type JobType = "graph_sync" | "rubric_generation" | "live_assessment" | "historical_assessment"
-  | "projection_rebuild" | "deficiency_diagnosis" | "recommendation_generation" | "maintenance";
+  | "projection_rebuild" | "deficiency_diagnosis" | "recommendation_generation" | "maintenance" | "historical_discovery";
 
 export type JobStatus = "pending" | "running" | "retry_wait" | "completed" | "failed" | "cancelled";
 
@@ -22,12 +22,17 @@ export interface JobProgress {
   cursor?: string;
 }
 
+export type HistoricalDiscoveryResult =
+  | { outcome: "scanned"; matched: number; notSelected: number; deferred: number; excluded: number }
+  | { outcome: "session_missing" | "session_changed" | "concept_changed" | "session_too_large" };
+
 export interface BackgroundJob extends JobRequest {
   status: JobStatus;
   attemptCount: number;
   leaseExpiresAt?: number;
   progress?: JobProgress;
   lastError?: JobFailure | "interrupted";
+  discoveryResult?: HistoricalDiscoveryResult;
   createdAt: number;
   updatedAt: number;
 }
@@ -46,9 +51,10 @@ export interface JobClaim {
 export interface JobStore {
   enqueueJob(request: JobRequest): Promise<BackgroundJob>;
   getJob(id: string): Promise<BackgroundJob | null>;
-  claimJob(leaseMs: number): Promise<JobClaim | null>;
+  claimJob(leaseMs: number, type?: JobType): Promise<JobClaim | null>;
   checkpointJob(lease: JobLease, progress: JobProgress, leaseMs: number): Promise<boolean>;
   completeJob(lease: JobLease): Promise<boolean>;
+  completeHistoricalDiscovery(lease: JobLease, result: HistoricalDiscoveryResult): Promise<boolean>;
   failJob(lease: JobLease, error: JobFailure, retryAt?: number): Promise<boolean>;
   cancelJob(id: string): Promise<boolean>;
 }

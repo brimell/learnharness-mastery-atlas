@@ -1,7 +1,7 @@
-import type { BackgroundJob, JobFailure, JobProgress, JobRequest } from "../../application/jobs";
+import type { BackgroundJob, HistoricalDiscoveryResult, JobFailure, JobProgress, JobRequest } from "../../application/jobs";
 
 const jobTypes = ["graph_sync", "rubric_generation", "live_assessment", "historical_assessment",
-  "projection_rebuild", "deficiency_diagnosis", "recommendation_generation", "maintenance"];
+  "projection_rebuild", "deficiency_diagnosis", "recommendation_generation", "maintenance", "historical_discovery"];
 const jobStatuses = ["pending", "running", "retry_wait", "completed", "failed", "cancelled"];
 const jobFailures = ["network", "rate_limit", "invalid_model_output", "permission", "unsupported", "persistence", "invalid_input"];
 const identifierPattern = /^[^\u0000-\u001f]{1,512}$/u;
@@ -40,6 +40,15 @@ export function isJobFailure(value: unknown): value is JobFailure {
   return typeof value === "string" && jobFailures.includes(value);
 }
 
+export function isDiscoveryResult(value: unknown): value is HistoricalDiscoveryResult {
+  if (!isObject(value)) return false;
+  const { outcome, matched, notSelected, deferred, excluded } = value;
+  return outcome === "scanned"
+    ? Object.keys(value).length === 5 && [matched, notSelected, deferred, excluded].every(isCount)
+    : Object.keys(value).length === 1 && (outcome === "session_missing" || outcome === "session_changed" ||
+      outcome === "concept_changed" || outcome === "session_too_large");
+}
+
 export function isJobRecord(value: unknown): value is BackgroundJob {
   if (!isObject(value) || !isJobRequest(value)) return false;
   const { status, leaseExpiresAt, attemptCount, maxAttempts, progress, lastError, createdAt, updatedAt } = value;
@@ -49,6 +58,8 @@ export function isJobRecord(value: unknown): value is BackgroundJob {
     && ((status !== "pending" && status !== "retry_wait") || attemptCount < maxAttempts)
     && (status !== "retry_wait" || attemptCount > 0)
     && (progress === undefined || (attemptCount > 0 && isJobProgress(progress)))
+    && (value.type === "historical_discovery" && status === "completed"
+      ? isDiscoveryResult(value.discoveryResult) : value.discoveryResult === undefined)
     && (lastError === undefined || lastError === "interrupted" || isJobFailure(lastError))
     && isCount(createdAt) && isCount(updatedAt) && updatedAt >= createdAt;
 }
