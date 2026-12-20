@@ -1,8 +1,13 @@
 # Dependencies
 node_modules/
 
-# Build output
+# Build output and release artefacts
 /dist/
+/release/
+/.learnharness-authoring/
+/.learnharness-reference/
+/.worktrees/
+**/__pycache__/
 
 # Logs
 npm-debug.log*
