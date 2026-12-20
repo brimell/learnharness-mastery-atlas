@@ -5,6 +5,7 @@ import {
   catalog,
   validApproval,
   checkProposal,
+  reviewedLevel,
   type Approval,
 } from "../src/application/assessment/local-review";
 import { record } from "../src/application/assessment/response-binding";
@@ -69,12 +70,17 @@ export function history(
     signal.throwIfAborted();
     const i = record(input);
     if (!i) throw Error("Expected a history operation");
+    if (i.action === "sessions") {
+      const list = [];
+      for await (const item of reader.listSessions({ includeTitle: true })) list.push(item);
+      return list.sort((a, b) => b.updatedAt - a.updatedAt);
+    }
     if (i.action === "jobs") return store.listDiscoveryJobs().reverse();
     if (i.action === "cancel") return service.cancel(id(i.id));
     if (i.action === "run") return service.runNext(signal);
     const { rows, entities, revision } = await state();
     if (i.action === "reviews")
-      return rows.map((a) => ({ ...a, key: digest(a) }));
+      return rows.map((a) => ({ ...a, key: digest(a), level: reviewedLevel(a) }));
     if (i.action === "revoke") {
       const next = rows.filter((a) => digest(a) !== i.key);
       if (next.length === rows.length) throw Error("Approval not found");
@@ -85,6 +91,7 @@ export function history(
       const request = {
         reviewRevision: revision,
         limit: 5,
+        ...(i.sessionId === undefined ? {} : { sessionId: id(i.sessionId) }),
         ...(i.cursor === undefined ? {} : { cursor: id(i.cursor) }),
         ...(i.from === undefined ? {} : { fromTimestamp: Number(i.from) }),
         ...(i.to === undefined ? {} : { toTimestamp: Number(i.to) }),
@@ -130,7 +137,7 @@ export function history(
         signal,
       );
     }
-    if (!["tasks", "approve", "check"].includes(String(i.action)))
+    if (!["tasks", "approve", "check", "assess"].includes(String(i.action)))
       throw Error("Unknown history operation");
     const seen = plan?.page.sessions.find((s) => s.sessionId === i.sessionId);
     if (!seen || seen.result.outcome !== "scanned" || i.token !== plan?.token)
@@ -149,7 +156,9 @@ export function history(
         e.kind === "node" &&
         e.archivedAt === undefined,
     );
-    if (!entity) throw Error("Select an active concept");
+    if (!entity || (plan && "conceptId" in plan.page &&
+        (plan.page.conceptId !== entity.id || plan.page.conceptVersion !== entity.version)))
+      throw Error("Select an active concept");
     const candidates = tasks(session, digest);
     const matching = rows.filter(
       (a) =>
@@ -172,10 +181,23 @@ export function history(
     if (!candidate || entity.version !== i.version)
       throw Error("Review changed");
     const prior = matching.find((a) => a.digest === candidate.digest);
-    if (i.action === "check") {
+    if (i.action === "check" || i.action === "assess") {
       if (!prior || i.approval !== prior.createdAt)
         throw Error("Review required");
-      return checkProposal(session, prior, i, digest);
+      const checked = checkProposal(session, prior, i, digest);
+      if (i.action === "check") return checked;
+      if (prior.assessment || i.confirm !== true) throw Error("Confirm a new assessment");
+      const updated = {
+        ...prior,
+        assessment: {
+          ...checked.observation,
+          citationDigest: digest([checked.proposal.targets[0]!.citations, checked.support,
+            checked.assistance === "unknown" ? null : record(i.support)?.quote]),
+        },
+      };
+      if (!validApproval(updated)) throw Error("Invalid assessment");
+      await file.save(rows.map((row) => row === prior ? updated : row));
+      return reviewedLevel(updated);
     }
     if (i.action !== "approve" || prior || i.confirm !== true)
       throw Error("Confirm task scope first");

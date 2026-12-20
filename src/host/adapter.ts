@@ -7,8 +7,8 @@ export interface HostGraphEntity {
   id: string; title: string; description: string; topicId?: string; aliases?: string[];
   createdAt?: number; updatedAt?: number;
 }
-export interface SessionQuery { cursor?: string; limit?: number; fromTimestamp?: number; toTimestamp?: number }
-export interface SessionSummary { id: string; updatedAt: number }
+export interface SessionQuery { sessionId?: string; includeTitle?: boolean; cursor?: string; limit?: number; fromTimestamp?: number; toTimestamp?: number }
+export interface SessionSummary { title?: string; id: string; updatedAt: number }
 export interface HostToolOccurrence { messageId: string; toolCallId: string; toolName: string; contentIndex: number }
 export interface HostSelectedOption { index: number; label: string; value: string }
 export type HostQuestionContext =

@@ -59,9 +59,10 @@ export function reviewFile(directory: string, signal: AbortSignal) {
       if (text === null) return [];
       const data = JSON.parse(text);
       if (
-        data?.schemaVersion !== 1 ||
+        (data?.schemaVersion !== 1 && data?.schemaVersion !== 2) ||
         !Array.isArray(data.rows) ||
-        !data.rows.every(validApproval)
+        !data.rows.every(validApproval) ||
+        (data.schemaVersion === 1 && data.rows.some((a: Approval) => a.assessment !== undefined))
       )
         throw Error("Invalid review snapshot");
       return data.rows;
@@ -69,7 +70,7 @@ export function reviewFile(directory: string, signal: AbortSignal) {
     async save(rows: Approval[]) {
       const tmp = path + "." + randomUUID() + ".tmp";
       try {
-        await fs.writeFile(tmp, JSON.stringify({ schemaVersion: 1, rows }));
+        await fs.writeFile(tmp, JSON.stringify({ schemaVersion: 2, rows }));
         await fs.rename(tmp, path);
       } finally {
         await fs.remove(tmp);

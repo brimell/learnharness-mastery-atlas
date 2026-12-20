@@ -14,6 +14,7 @@ export class ReviewRevisionChangedError extends Error {}
 export interface HistoricalSessionRequest {
   /** Change when the authoritative set of approvals or active rubrics changes. */
   reviewRevision: string;
+  sessionId?: string;
   cursor?: string;
   limit?: number;
   /** Inclusive bounds on session modification time, not on learner response time. */
@@ -222,8 +223,8 @@ export class HistoricalDiscovery {
   }
 
   private async sessionPage(request: HistoricalSessionRequest, signal?: AbortSignal) {
-    const { reviewRevision, cursor, limit = 5, fromTimestamp, toTimestamp } = request;
-    if (!isId(reviewRevision) || !isCount(limit) || limit < 1 || limit > 20 ||
+    const { reviewRevision, sessionId, cursor, limit = 5, fromTimestamp, toTimestamp } = request;
+    if ((sessionId !== undefined && (!isId(sessionId) || cursor !== undefined)) || !isId(reviewRevision) || !isCount(limit) || limit < 1 || limit > 20 ||
       (cursor !== undefined && !isId(cursor)) || (fromTimestamp !== undefined && !isCount(fromTimestamp)) ||
       (toTimestamp !== undefined && !isCount(toTimestamp)) ||
       (fromTimestamp !== undefined && toTimestamp !== undefined && fromTimestamp > toTimestamp)) {
@@ -235,13 +236,14 @@ export class HistoricalDiscovery {
     let nextCursor: { nextCursor?: string } = {};
     const query = {
       limit: limit + 1,
+      ...(sessionId === undefined ? {} : { sessionId }),
       ...(cursor === undefined ? {} : { cursor }),
       ...(fromTimestamp === undefined ? {} : { fromTimestamp }),
       ...(toTimestamp === undefined ? {} : { toTimestamp }),
     };
     for await (const { id, updatedAt } of this.sessions.listSessions(query)) {
       signal?.throwIfAborted();
-      if (!isId(id) || !isCount(updatedAt) || (last !== undefined && id <= last) ||
+      if ((sessionId !== undefined && id !== sessionId) || !isId(id) || !isCount(updatedAt) || (last !== undefined && id <= last) ||
         (fromTimestamp !== undefined && updatedAt < fromTimestamp) || (toTimestamp !== undefined && updatedAt > toTimestamp)) {
         throw new Error("Invalid historical session page");
       }

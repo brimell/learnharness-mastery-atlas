@@ -7,6 +7,7 @@ import {
   projectCriterion,
   projectDimension,
   type KnowledgeDimension,
+  type Observation,
 } from "../../domain/mastery";
 import type { HostSession } from "../../host/adapter";
 import { nativeResponse } from "./response-binding";
@@ -32,6 +33,22 @@ export interface Approval {
   example: string;
   dimension: KnowledgeDimension;
   createdAt: number;
+  assessment?: Observation & { citationDigest: string };
+}
+function validAssessment(a: Approval) {
+  const o = a.assessment;
+  return o === undefined || (!!o && o.id === a.digest && o.criterionId === "criterion" &&
+    [o.taskFingerprint, o.contextFingerprint, o.citationDigest].every(
+      (hash) => typeof hash === "string" && /^[a-f0-9]{64}$/.test(hash),
+    ) && Number.isSafeInteger(o.timestamp) && o.timestamp >= 0 &&
+    ["partial", "demonstrated", "contradicted", "not_demonstrated"].includes(o.outcome) &&
+    ["unknown", "minor_prompt", "substantial_hint", "worked_solution"].includes(o.assistance));
+}
+export function reviewedLevel(a: Approval) {
+  return projectCriterion(
+    { id: "criterion", dimension: a.dimension, essential: true },
+    a.assessment ? [a.assessment] : [],
+  ).level;
 }
 export function validApproval(a: Approval): boolean {
   return (
@@ -46,6 +63,7 @@ export function validApproval(a: Approval): boolean {
     a.version > 0 &&
     Number.isSafeInteger(a.createdAt) &&
     a.createdAt >= 0 &&
+    validAssessment(a) &&
     !validateRubric(rubric(a)).length
   );
 }
@@ -134,7 +152,7 @@ export function catalog(
   return { activeRubrics: [...activeRubrics.values()], approvalsByMessageId };
 }
 
-// A what-if calculation for one reviewed proposal. Never emit an evidence record.
+// Checking alone does not authorize saving an outcome.
 export function checkProposal(
   session: HostSession,
   row: Approval,
@@ -193,18 +211,18 @@ export function checkProposal(
     dimension: target.dimension,
     essential: true,
   };
-  const projection = projectCriterion(criterion, [
-    {
-      id: row.digest,
-      criterionId: criterion.id,
-      outcome: target.proposedOutcome,
-      assistance,
-      timestamp: source.originalTimestamp,
-      taskFingerprint: digest(task),
-      contextFingerprint: digest(candidate.taskContext),
-    },
-  ]);
+  const observation: Observation = {
+    id: row.digest,
+    criterionId: criterion.id,
+    outcome: target.proposedOutcome,
+    assistance,
+    timestamp: source.originalTimestamp,
+    taskFingerprint: digest(task),
+    contextFingerprint: digest(candidate.taskContext),
+  };
+  const projection = projectCriterion(criterion, [observation]);
   return {
+    observation,
     proposal,
     support,
     assistance,
