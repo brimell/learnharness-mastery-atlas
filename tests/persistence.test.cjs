@@ -32,7 +32,7 @@ test('atomic entity store persists and reloads entities with schema version', as
   await store.putEntity(entity('node:1'));
   await store.close();
   assert.deepEqual(JSON.parse(fs.files.get('data/entities.json')), {
-    schemaVersion: 2, entities: [entity('node:1')], jobs: [],
+    schemaVersion: 3, entities: [entity('node:1')], jobs: [],
   });
   const reopened = await AtomicJsonEntityStore.open(fs, 'data/entities.json');
   assert.deepEqual(await reopened.listHostEntities(), [entity('node:1')]);
@@ -79,7 +79,7 @@ test('a failed batch is not visible or included in a subsequent successful write
   assert.deepEqual(await reopened.listHostEntities(), [entity('node:1'), entity('node:3'), entity('node:4')]);
 });
 
-test('v1 stays on disk until the first mutation and is backed up verbatim', async () => {
+test('v1 migrates to v3 and stays on disk until the first mutation and is backed up verbatim', async () => {
   const fs = new MemoryFileSystem();
   const path = 'data/entities.json';
   const entities = [entity('node:1')];
@@ -101,7 +101,7 @@ test('v1 stays on disk until the first mutation and is backed up verbatim', asyn
 
   const first = await store.enqueueJob(job('first'));
   assert.equal(fs.files.get(`${path}.bak`), original);
-  assert.deepEqual(JSON.parse(fs.files.get(path)), { schemaVersion: 2, entities, jobs: [first] });
+  assert.deepEqual(JSON.parse(fs.files.get(path)), { schemaVersion: 3, entities, jobs: [first] });
   await store.close();
 
   const reopened = await AtomicJsonEntityStore.open(fs, path, undefined, () => 100);
@@ -273,4 +273,36 @@ test('job schema rejects invalid records and preserves the backup on recovery', 
     assert.equal(fs.files.get(`${path}.bak`), safe);
     await recovered.close();
   }
+});
+
+
+test('discovery claims only its type and atomically checkpoints a validated result', async () => {
+  const fs = new MemoryFileSystem();
+  const path = 'entities.json';
+  const clock = () => 100;
+  const pending = job('other');
+  const v2 = JSON.stringify({ schemaVersion: 2, entities: [], jobs: [
+    { ...pending, status: 'pending', attemptCount: 0, createdAt: 100, updatedAt: 100 },
+  ] });
+  fs.files.set(path, v2);
+  const store = await AtomicJsonEntityStore.open(fs, path, undefined, clock);
+  await store.enqueueJob(job('discover', { type: 'historical_discovery', payload: { sessionId: 's', updatedAt: 10, reviewRevision: 'r' } }));
+  assert.equal(fs.files.get(`${path}.bak`), v2);
+  const claim = await store.claimJob(10, 'historical_discovery');
+  assert.equal(claim.job.id, 'discover');
+  assert.equal((await store.getJob('other')).status, 'pending');
+  await assert.rejects(store.completeJob(claim.lease), /requires a result/);
+  await assert.rejects(store.completeHistoricalDiscovery(claim.lease, { outcome: 'session_missing', text: 'sensitive' }), /Invalid/);
+  const result = { outcome: 'scanned', concepts: {}, reviewed: 1, deferred: 3, excluded: 4 };
+  fs.failRenameTo = path;
+  await assert.rejects(store.completeHistoricalDiscovery(claim.lease, result), /rename failed/);
+  assert.equal((await store.getJob('discover')).discoveryResult, undefined);
+  fs.failRenameTo = undefined;
+  assert.equal(await store.completeHistoricalDiscovery(claim.lease, result), true);
+  await store.close();
+  const reopened = await AtomicJsonEntityStore.open(fs, path, undefined, clock);
+  const completed = await reopened.getJob('discover');
+  assert.equal(completed.status, 'completed');
+  assert.deepEqual(completed.progress, { processed: 1 });
+  assert.deepEqual(completed.discoveryResult, result);
 });

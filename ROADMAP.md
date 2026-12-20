@@ -23,6 +23,7 @@
 - [ ] Wire session reads into assessment jobs after context checks and job persistence are in place.
 - [ ] Implement bounded scheduling and incremental reconciliation where the host supports it.
 - [ ] Build rubric generation, source validation, evidence persistence, and projection rebuild vertical slice.
+- [x] Implement experimental concept-selective historical discovery: a bounded dry run for one active concept, separately reviewed task scopes, and session-grouped previews with individual concept or whole-session selection, deduplicated cancellable session jobs, and restart recovery and transcript-free checkpoints.
 - [ ] Implement idempotent historical backfill with dry-run, checkpoints, cancellation and recovery (select individual concepts to backfill).
 - [ ] Add tutor tools and useful UI.
 - [ ] Add diagnosis, relationship assessment, retention scheduling and recommendation ranking.

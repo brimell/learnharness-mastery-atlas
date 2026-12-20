@@ -1,7 +1,7 @@
 import type { AssessableEntity } from "../../domain/entities";
 import type { GraphEntityStore } from "../../application/graph-sync/reconcile";
-import type { BackgroundJob, JobClaim, JobFailure, JobLease, JobProgress, JobRequest, JobStore } from "../../application/jobs";
-import { isCount, isJobFailure, isJobProgress, isJobRecord, isJobRequest } from "./job-record";
+import type { BackgroundJob, HistoricalDiscoveryResult, JobClaim, JobFailure, JobLease, JobProgress, JobRequest, JobStore, JobType } from "../../application/jobs";
+import { isCount, isDiscoveryResult, isJobFailure, isJobProgress, isJobRecord, isJobRequest } from "./job-record";
 
 export interface AtomicJsonFileSystem {
   readFile(path: string): Promise<string | null>;
@@ -25,7 +25,11 @@ interface Change<T> {
   result: T;
 }
 
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
+
+function isDiscoveryTarget(payload: JobRequest["payload"]): boolean {
+  return typeof payload.sessionId === "string" && payload.sessionId.length > 0 && isCount(payload.updatedAt);
+}
 const ENTITY_ID_PATTERN = /^[^\u0000-\u001f]{1,512}$/u;
 
 function validateEntity(value: unknown): value is AssessableEntity {
@@ -52,6 +56,7 @@ function decodeSnapshot(contents: string): StoreState {
   let candidate = parsed as { schemaVersion?: unknown; entities?: unknown; jobs?: unknown };
   // Apply forward migrations in order before validating the current schema.
   if (candidate.schemaVersion === 1) candidate = { ...candidate, schemaVersion: 2, jobs: [] };
+  if (candidate.schemaVersion === 2) candidate = { ...candidate, schemaVersion: 3 };
   if (candidate.schemaVersion !== SCHEMA_VERSION) {
     throw new UnsupportedSchemaVersionError(`Unsupported entity-store schema version: ${String(candidate.schemaVersion)}`);
   }
@@ -143,6 +148,12 @@ export class AtomicJsonEntityStore implements EntityStore, JobStore {
     return store;
   }
 
+  async getEntity(id: string): Promise<AssessableEntity | null> {
+    this.ensureOpen();
+    const entity = this.state.entities.get(id);
+    return entity ? structuredClone(entity) : null;
+  }
+
   async listHostEntities(): Promise<AssessableEntity[]> {
     this.ensureOpen();
     return [...this.state.entities.values()].filter(entity => entity.hostId !== undefined).map(entity => structuredClone(entity));
@@ -186,13 +197,14 @@ export class AtomicJsonEntityStore implements EntityStore, JobStore {
     return job ? structuredClone(job) : null;
   }
 
-  async claimJob(leaseMs: number): Promise<JobClaim | null> {
+  async claimJob(leaseMs: number, type?: JobType): Promise<JobClaim | null> {
     assertLeaseDuration(leaseMs);
     return this.transact<JobClaim | null>(state => {
       const now = this.now();
       let jobs: Map<string, BackgroundJob> | undefined;
       let due: BackgroundJob | undefined;
       for (const previous of state.jobs.values()) {
+        if (type !== undefined && previous.type !== type) continue;
         let job = previous;
         if (job.status === "running" && job.leaseExpiresAt! <= now) {
           const exhausted = job.attemptCount >= job.maxAttempts;
@@ -226,7 +238,26 @@ export class AtomicJsonEntityStore implements EntityStore, JobStore {
   }
 
   async completeJob(lease: JobLease): Promise<boolean> {
-    return this.updateLeasedJob(lease, (job, now) => releaseLease(job, "completed", now));
+    return this.updateLeasedJob(lease, (job, now) => {
+      if (job.type === "historical_discovery") throw new Error("Historical discovery requires a result");
+      return releaseLease(job, "completed", now);
+    });
+  }
+
+  async completeHistoricalDiscovery(lease: JobLease, result: HistoricalDiscoveryResult): Promise<boolean> {
+    return this.completeHistoricalDiscoveryBatch(lease, [result]);
+  }
+
+  async completeHistoricalDiscoveryBatch(lease: JobLease, results: readonly HistoricalDiscoveryResult[]): Promise<boolean> {
+    const snapshot = structuredClone(results);
+    if (!snapshot.length || !snapshot.every(isDiscoveryResult)) throw new Error("Invalid historical discovery result");
+    return this.updateLeasedJob(lease, job => {
+      if (job.type !== "historical_discovery") throw new Error("Invalid historical discovery lease");
+      if (!isDiscoveryTarget(job.payload) || snapshot.length !== 1) throw new Error("Expected one session checkpoint per discovery job");
+      const result = snapshot[0];
+      if (result === undefined) throw new Error("Missing discovery result");
+      return { ...releaseLease(job, "completed", this.now()), progress: { processed: 1 }, discoveryResult: result };
+    });
   }
 
   async failJob(lease: JobLease, error: JobFailure, retryAt?: number): Promise<boolean> {
