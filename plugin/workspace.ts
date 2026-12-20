@@ -326,19 +326,60 @@ export function workspace(
           );
       }
       view.append(actions, element("h2", title(item)), results);
+      if (!humanReview) {
+        const include = input("checkbox");
+        const progress = p("");
+        let stopped = false;
+        const stop = element("button", "Stop after batch");
+        stop.hidden = true;
+        stop.onclick = () => { stopped = true; };
+        const run = button("Run automatic review", async () => {
+          stopped = false;
+          stop.hidden = false;
+          include.disabled = true;
+          let saved = 0, skipped = 0, failed = 0;
+          const counts = () => `${saved} saved · ${skipped} skipped · ${failed} failed`;
+          try {
+            for (const target of selection) {
+              const concepts = "name" in target ? [target] : ideas();
+              if (!concepts.length) { progress.textContent = "Refresh Concepts first."; return; }
+              const scope = "name" in target ? { concept: target.id, ...bounds } : { sessionId: target.id };
+              let after: string | undefined;
+              do {
+                const batch = await call<{ token: string; page: typeof page }>("preview", { ...scope, ...(after ? { cursor: after } : {}) });
+                for (const session of batch.page.sessions) {
+                  if (session.result.outcome !== "scanned") { skipped++; continue; }
+                  for (const concept of concepts) {
+                    let offset: number | null = 0;
+                    do {
+                      if (stopped) return;
+                      progress.textContent = `${title(target)} · ${concept.name} · ${counts()}`;
+                      const result: { missingModel: true } | { saved: number; skipped: number; failed: number; next: number | null } = await call("automatic", {
+                        token: batch.token, sessionId: session.sessionId, concept: concept.id, includeApproved: include.checked, offset,
+                      });
+                      if ("missingModel" in result) { progress.textContent = "Configure the cheap model in LearnHarness or enable human review."; return; }
+                      saved += result.saved; skipped += result.skipped; failed += result.failed;
+                      offset = result.next;
+                    } while (offset !== null);
+                  }
+                }
+                after = batch.page.nextCursor;
+              } while (after && !stopped);
+              if (stopped) return;
+            }
+            progress.textContent = counts() + ". Select again to refresh counts.";
+          } finally {
+            if (stopped) progress.textContent = "Stopped · " + counts();
+            stop.hidden = true;
+            include.disabled = false;
+          }
+        });
+        results.append(p(`Review all ${selection.length} selected ${idea ? "concepts across matching sessions" : `sessions against all ${ideas().length} active concepts`}. Each eligible task and concept pair can send one request with task context and learner response to your cheap model. Charges may apply. Results appear in Reviews.`), label("Also assess approved tasks without outcomes. Send their criteria, dimensions and examples to the cheap model.", include), run, stop, progress);
+      } else results.append(p(idea ? "Review saved tasks that test this concept. Only confirmed outcomes are saved." : "Choose the concept tested by a task, then review the response."));
       if (!page.sessions.length) {
         results.append(p("No saved sessions found."));
         return;
       }
-      results.append(
-        p(
-          !humanReview
-            ? "Run automatic review to send up to five eligible tasks, learner responses and the selected concept to your LearnHarness cheap model. Charges may apply. Results are saved in Reviews."
-            : idea
-              ? "Review saved tasks that test this concept. Only confirmed outcomes are saved."
-              : "Choose the concept tested by a task, then review the response.",
-        ),
-      );
       for (const session of page.sessions) {
         const card = element("section");
         results.append(card);
@@ -375,6 +416,7 @@ export function workspace(
               `Matches: ${result.concepts[page.conceptId]?.matched ?? 0}`,
             ),
           );
+        if (!humanReview) continue;
         const review = element("div");
         const available = ideas();
         const picker = select([
@@ -396,81 +438,6 @@ export function workspace(
             showTasks(false);
             toggle.disabled = !picker.selectedIndex;
           };
-        }
-        if (!humanReview) {
-          const includeApproved = input("checkbox");
-          let offset = 0;
-          const run = button(
-            "Run automatic review",
-            async () => {
-              const current = idea ?? available[picker.selectedIndex - 1];
-              if (!current) return;
-              picker.disabled = true;
-              includeApproved.disabled = true;
-              try {
-                const outcome = await call<
-                  | { missingModel: true }
-                  | {
-                      saved: number;
-                      skipped: number;
-                      failed: number;
-                      next: number | null;
-                    }
-                >("automatic", {
-                  token,
-                  sessionId: session.sessionId,
-                  concept: current.id,
-                  includeApproved: includeApproved.checked,
-                  offset,
-                });
-                if ("missingModel" in outcome) {
-                  review.textContent =
-                    "Configure the cheap model in LearnHarness or enable human review in Mastery Atlas settings.";
-                  return;
-                }
-                const { saved, skipped, failed, next } = outcome;
-                review.textContent =
-                  saved + skipped + failed === 0
-                    ? "No new eligible tasks for this concept."
-                    : `${saved} saved · ${skipped} skipped · ${failed} failed` +
-                      (failed
-                        ? ". Check your cheap model or try human review in settings."
-                        : "");
-                if (saved) {
-                  stats.replaceChildren(p("Select again to refresh counts."));
-                  identity.querySelector("small")?.remove();
-                }
-                offset = next ?? 0;
-                run.textContent =
-                  next === null ? "Run automatic review" : "Review next tasks";
-              } finally {
-                includeApproved.disabled = false;
-                picker.disabled = false;
-              }
-            },
-            "Could not review. Check your cheap model and refresh the selection.",
-          );
-          run.disabled = !idea;
-          function resetRun() {
-            offset = 0;
-            review.replaceChildren();
-            run.textContent = "Run automatic review";
-            run.disabled = !idea && !picker.selectedIndex;
-          }
-          includeApproved.onchange = resetRun;
-          picker.onchange = () => {
-            includeApproved.checked = false;
-            resetRun();
-          };
-          card.append(
-            label(
-              "Also assess approved tasks without outcomes. Send their criteria, dimensions and examples to the cheap model.",
-              includeApproved,
-            ),
-            run,
-            review,
-          );
-          continue;
         }
         async function load(reopen?: string) {
           const current = idea ?? available[picker.selectedIndex - 1];

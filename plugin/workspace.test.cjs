@@ -16,6 +16,7 @@ async function smoke(activate) {
       queued = false,
       batch = "idle",
       ran = false;
+    const reviewed = new Set();
     const idea = {
       name: "Test concept",
       statement: "Graph statement",
@@ -92,6 +93,10 @@ async function smoke(activate) {
         ) {
           includeApproved = i.includeApproved;
           return { saved: 1, failed: 0, skipped: 0, next: null };
+        }
+        if (i.action === "automatic") {
+          reviewed.add(i.sessionId + i.concept);
+          return { saved: 0, failed: 0, skipped: 1, next: null };
         }
         if (i.action === "sessions")
           return [
@@ -264,6 +269,17 @@ async function smoke(activate) {
     visible(".mastery-atlas input[type=checkbox]").click();
     await click("Run automatic review");
     if (includeApproved !== true) throw Error("Missing scope opt-in");
+    await click("Sessions");
+    check("s");
+    check("t");
+    await click(action);
+    await click("Run automatic review");
+    if (!reviewed.has("s29") || !reviewed.has("tx"))
+      throw Error("Incomplete session review");
+    await click("Change selection");
+    await click("Clear selection");
+    await click("Concepts");
+    await click(action);
     const settingsRoot = document.createElement("div");
     document.body.append(settingsRoot);
     const closeSettings = settings(settingsRoot, new AbortController().signal);
