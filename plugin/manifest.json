@@ -8,5 +8,5 @@
   "main": "main.js",
   "backend": "backend.cjs",
   "styles": "styles.css",
-  "icon": "assets/icon.svg"
+  "icon": "network"
 }
