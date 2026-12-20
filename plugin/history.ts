@@ -1,0 +1,203 @@
+import { createHash, randomUUID } from "node:crypto";
+import type { PluginBackendContext } from "index";
+import {
+  tasks,
+  catalog,
+  validApproval,
+  checkProposal,
+  type Approval,
+} from "../src/application/assessment/local-review";
+import { record } from "../src/application/assessment/response-binding";
+import {
+  HistoricalDiscovery,
+  type HistoricalSessionPreview,
+  type HistoricalDiscoveryPreview,
+} from "../src/application/backfill/historical-discovery";
+import { stableEntityId } from "../src/domain/entities";
+import type { AtomicJsonEntityStore } from "../src/infrastructure/persistence/entity-store";
+import { createSessionReader } from "./session-adapter";
+import { reviewFile } from "./entity-persistence";
+
+const digest = (x: unknown) =>
+  createHash("sha256").update(JSON.stringify(x)).digest("hex");
+function id(value: unknown) {
+  if (typeof value !== "string" || !value.trim() || value.length > 512)
+    throw Error("Invalid reference");
+  return value;
+}
+export function history(
+  ctx: PluginBackendContext,
+  store: AtomicJsonEntityStore,
+) {
+  const { signal } = ctx;
+  const reader = createSessionReader(ctx);
+  const file = reviewFile(ctx.dataDirectory, signal);
+  async function state() {
+    const rows = await file.load();
+    const entities = await store.listHostEntities();
+    const relevant = new Set(rows.map((a) => a.entityId));
+    const revision = digest([
+      rows,
+      entities
+        .filter((e) => relevant.has(e.id))
+        .map((e) => [e.id, e.version, e.archivedAt]),
+    ]);
+    return { rows, entities, revision };
+  }
+  const service = new HistoricalDiscovery(
+    reader,
+    store,
+    {
+      async read(_, revision, _signal, session) {
+        const current = await state();
+        if (!session || current.revision !== revision)
+          throw Error("Reviews changed; preview again");
+        return catalog(session, current.rows, current.entities, digest);
+      },
+    },
+    store,
+  );
+  let plan:
+    | {
+        token: string;
+        revision: string;
+        page: HistoricalSessionPreview | HistoricalDiscoveryPreview;
+      }
+    | undefined;
+  async function execute(input: unknown) {
+    signal.throwIfAborted();
+    const i = record(input);
+    if (!i) throw Error("Expected a history operation");
+    if (i.action === "jobs") return store.listDiscoveryJobs().reverse();
+    if (i.action === "cancel") return service.cancel(id(i.id));
+    if (i.action === "run") return service.runNext(signal);
+    const { rows, entities, revision } = await state();
+    if (i.action === "reviews")
+      return rows.map((a) => ({ ...a, key: digest(a) }));
+    if (i.action === "revoke") {
+      const next = rows.filter((a) => digest(a) !== i.key);
+      if (next.length === rows.length) throw Error("Approval not found");
+      await file.save(next);
+      return true;
+    }
+    if (i.action === "preview") {
+      const request = {
+        reviewRevision: revision,
+        limit: 5,
+        ...(i.cursor === undefined ? {} : { cursor: id(i.cursor) }),
+        ...(i.from === undefined ? {} : { fromTimestamp: Number(i.from) }),
+        ...(i.to === undefined ? {} : { toTimestamp: Number(i.to) }),
+      };
+      const page =
+        i.concept === undefined
+          ? await service.previewSessions(request, signal)
+          : await service.preview(
+              { ...request, conceptId: stableEntityId("node", id(i.concept)) },
+              signal,
+            );
+      plan = { token: randomUUID(), revision, page };
+      return { token: plan.token, page };
+    }
+    if (i.action === "enqueue") {
+      if (!plan || plan.token !== i.token || revision !== plan.revision)
+        throw Error("Preview again");
+      const { page } = plan;
+      if ("conceptId" in page) return service.enqueue(page, signal);
+      if (
+        !Array.isArray(i.selection) ||
+        !i.selection.length ||
+        i.selection.length > 2000
+      )
+        throw Error("Select sessions");
+      return service.enqueueSelection(
+        page,
+        i.selection.map((entry) => {
+          const s = record(entry);
+          const sessionId = id(s?.sessionId);
+          if (
+            !page.sessions.find((s) => s.sessionId === sessionId)?.concepts
+              .length
+          )
+            throw Error("No reviewed concepts");
+          return {
+            sessionId,
+            ...(s?.conceptId === undefined
+              ? {}
+              : { conceptId: id(s.conceptId) }),
+          };
+        }),
+        signal,
+      );
+    }
+    if (!["tasks", "approve", "check"].includes(String(i.action)))
+      throw Error("Unknown history operation");
+    const seen = plan?.page.sessions.find((s) => s.sessionId === i.sessionId);
+    if (!seen || seen.result.outcome !== "scanned" || i.token !== plan?.token)
+      throw Error("Preview session first");
+    const session = await reader.getSession(seen.sessionId);
+    if (
+      !session ||
+      session.id !== seen.sessionId ||
+      session.updatedAt !== seen.updatedAt ||
+      session.messages.length > 2000
+    )
+      throw Error("Session changed");
+    const entity = entities.find(
+      (e) =>
+        e.hostId === i.concept &&
+        e.kind === "node" &&
+        e.archivedAt === undefined,
+    );
+    if (!entity) throw Error("Select an active concept");
+    const candidates = tasks(session, digest);
+    const matching = rows.filter(
+      (a) =>
+        a.sessionId === session.id &&
+        a.entityId === entity.id &&
+        a.version === entity.version,
+    );
+    if (i.action === "tasks")
+      return {
+        version: entity.version,
+        candidates,
+        matching,
+        tutors: session.messages.flatMap((m) =>
+          m.kind === "text" && m.author === "tutor"
+            ? [{ id: m.id, text: m.text }]
+            : [],
+        ),
+      };
+    const candidate = candidates.find((c) => c.digest === i.digest);
+    if (!candidate || entity.version !== i.version)
+      throw Error("Review changed");
+    const prior = matching.find((a) => a.digest === candidate.digest);
+    if (i.action === "check") {
+      if (!prior || i.approval !== prior.createdAt)
+        throw Error("Review required");
+      return checkProposal(session, prior, i, digest);
+    }
+    if (i.action !== "approve" || prior || i.confirm !== true)
+      throw Error("Confirm task scope first");
+    const row = {
+      sessionId: session.id,
+      messageId: candidate.source.messageId,
+      digest: candidate.digest,
+      entityId: entity.id,
+      version: entity.version,
+      criterion: i.criterion,
+      example: i.example,
+      dimension: i.dimension,
+      createdAt: Date.now(),
+    } as Approval;
+    if (!validApproval(row)) throw Error("Invalid rubric");
+    await file.save([...rows, row]);
+    return true;
+  }
+  return execute;
+}
+export type TaskPage = {
+  version: number;
+  candidates: ReturnType<typeof tasks>;
+  matching: Approval[];
+  tutors: { id: string; text: string }[];
+};

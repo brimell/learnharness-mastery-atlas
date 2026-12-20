@@ -46,14 +46,14 @@ const idea = {
 const createdAt = "2026-01-01T00:00:00.000Z";
 const proposition = { ...idea, createdAt, provenance: ["not stored"] };
 
-function startBackend(dataDirectory, graph) {
+function startBackend(dataDirectory, graph, sessions = {}) {
   const controller = new AbortController();
   const handlers = new Map();
   const cleanups = [];
   activate({
     dataDirectory,
     signal: controller.signal,
-    learning: { graph },
+    learning: { graph, ...sessions },
     handle: (name, handler) => {
       handlers.set(name, handler);
       return () => handlers.delete(name);
@@ -61,6 +61,7 @@ function startBackend(dataDirectory, graph) {
     cleanup: (dispose) => cleanups.push(dispose),
   });
   return {
+    history: handlers.get("history"),
     list: handlers.get("list-ideas"),
     abort: () => controller.abort(),
     async stop() {
@@ -167,4 +168,115 @@ test("a malformed or aborted scan cannot commit a partial result", async (t) => 
   await assert.rejects(backend.list(null), { name: "AbortError" });
   assert.deepEqual(await snapshot(dir), original);
   await backend.stop();
+});
+
+test("packaged history binds approvals, fences stale previews and recovers queued sessions without storing transcripts", async (t) => {
+  const dir = await scratch(t);
+  const timestamp = Date.parse(createdAt);
+  const session = {
+    id: "session",
+    updatedAt: createdAt,
+    messages: [
+      {
+        id: "pose",
+        role: "assistant",
+        stopReason: "toolUse",
+        timestamp,
+        content: [
+          {
+            type: "toolCall",
+            name: "recall",
+            id: "call",
+            arguments: { question: "Private prompt", correctAnswer: "Because" },
+          },
+        ],
+      },
+      {
+        id: "answer",
+        role: "toolResult",
+        toolName: "recall",
+        toolCallId: "call",
+        isError: false,
+        timestamp: timestamp + 1,
+        content: [],
+        details: {
+          kind: "explain",
+          questionText: "Private prompt",
+          answers: [],
+          dontKnow: false,
+          answeredAt: createdAt,
+          text: "Private answer",
+        },
+      },
+    ],
+  };
+  let reads = 0;
+  const start = () =>
+    startBackend(dir, () => ({ propositions: [proposition] }), {
+      listSessions: () => [session],
+      getSession: () => {
+        reads++;
+        return session;
+      },
+    });
+  const first = start();
+  await first.list(null);
+  assert.equal(reads, 0);
+  const call = first.history;
+  const preview = await call({ action: "preview", concept: idea.id });
+  assert.equal(preview.page.sessions[0].result.deferred, 1);
+  const base = {
+    token: preview.token,
+    sessionId: session.id,
+    concept: idea.id,
+  };
+  const { candidates, version } = await call({ ...base, action: "tasks" });
+  const review = {
+    ...base,
+    version,
+    digest: candidates[0].digest,
+    criterion: "Describe",
+    dimension: "conceptual",
+    example: "Description",
+  };
+  await assert.rejects(call({ ...review, action: "approve" }));
+  await call({ ...review, action: "approve", confirm: true });
+  await assert.rejects(call({ ...base, action: "enqueue" }));
+  const [approval] = await call({ action: "reviews" });
+  const checked = await call({
+    ...review,
+    action: "check",
+    approval: approval.createdAt,
+    level: "unknown",
+    outcome: "partial",
+    citation: { kind: "quote", channel: "text", quote: "Private answer" },
+  });
+  assert.equal(checked.proposal.decision, "provenance-checked");
+  const grouped = await call({ action: "preview" });
+  const [concept] = grouped.page.sessions[0].concepts;
+  assert.equal(concept.conceptId, "node:n_1");
+  const selection = [
+    { sessionId: session.id },
+    { sessionId: session.id, conceptId: concept.conceptId },
+  ];
+  const enqueue = { action: "enqueue", selection, token: grouped.token };
+  await assert.rejects(call({ ...enqueue, token: "forged" }));
+  assert.equal((await call(enqueue)).length, 1);
+  await first.stop();
+  const second = start();
+  await second.list(null);
+  assert.equal((await second.history({ action: "jobs" }))[0].status, "pending");
+  const result = await second.history({ action: "run" });
+  assert.equal(result.discoveryResult.concepts["node:n_1"].matched, 1);
+  await second.history({ action: "revoke", key: approval.key });
+  const next = await second.history({ action: "preview", concept: idea.id });
+  const [job] = await second.history({ action: "enqueue", token: next.token });
+  assert.ok(await second.history({ action: "cancel", id: job.id }));
+  assert.equal(await second.history({ action: "run" }), null);
+  await second.stop();
+  for (const file of await readdir(dir))
+    assert.doesNotMatch(
+      await readFile(join(dir, file), "utf8"),
+      /Private answer|Private prompt/,
+    );
 });
