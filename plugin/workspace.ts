@@ -112,18 +112,34 @@ export function workspace(
       to = input("date");
     const results = element("div");
     const controls = element("section");
-    controls.append(
-      element("h2", "Historical discovery"),
-      p(
-        idea
-          ? `Selected: ${idea.name}`
-          : "Select a concept in Concepts to review tasks. You can still browse previously reviewed sessions.",
-      ),
-      p(
-        "A dry run reads up to five saved sessions locally. It writes nothing. Only approved tasks count as matches.",
-      ),
+    controls.className = "atlas-discovery";
+    results.className = "atlas-results";
+    const scope = p(
+      idea
+        ? "Selected concept: "
+        : "Choose a concept in Concepts to review tasks.",
+    );
+    if (idea) scope.append(element("strong", idea.name));
+    const dates = element("div");
+    dates.className = "atlas-dates";
+    dates.append(
       label("Updated from (local date)", from),
       label("Through", to),
+      button("Clear dates", () => {
+        from.value = to.value = "";
+        from.focus();
+      }),
+    );
+    const actions = element("div");
+    actions.className = "atlas-actions";
+    controls.append(
+      element("h2", "Historical discovery"),
+      scope,
+      p(
+        "Preview up to five saved sessions locally without saving changes. Only approved tasks count as matches.",
+      ),
+      dates,
+      actions,
     );
     view.append(controls, results);
     const bounds = () => ({
@@ -139,14 +155,12 @@ export function workspace(
         token: string;
         page: HistoricalSessionPreview | HistoricalDiscoveryPreview;
       }>("preview", { ...filters, ...(cursor ? { cursor } : {}) });
-      results.replaceChildren(
-        element(
-          "h2",
-          "conceptId" in page
-            ? "Concept dry run"
-            : "Sessions and reviewed concepts",
-        ),
+      const heading = element(
+        "h2",
+        "conceptId" in page ? "Concept dry run" : "Sessions",
       );
+      heading.append(element("span", String(page.sessions.length)));
+      results.replaceChildren(heading);
       if (!page.sessions.length) {
         results.append(p("No saved sessions in this range."));
         return;
@@ -158,12 +172,32 @@ export function workspace(
       for (const session of page.sessions) {
         const card = element("section");
         results.append(card);
-        card.append(
-          element("h3", session.sessionId),
-          p("Updated " + date(session.updatedAt)),
-          p(counts(session.result)),
+        const row = element("div");
+        row.className = "atlas-session";
+        const identity = element("div");
+        const updated = new Date(session.updatedAt).toLocaleString(undefined, {
+          dateStyle: "medium",
+          timeStyle: "short",
+        });
+        identity.append(
+          element("h3", "Updated " + updated),
+          element("code", session.sessionId),
         );
-        if (session.result.outcome !== "scanned") continue;
+        row.append(identity);
+        card.append(row);
+        const { result } = session;
+        if (result.outcome !== "scanned") {
+          row.append(p(counts(result)));
+          continue;
+        }
+        const stats = element("div");
+        stats.className = "atlas-stats";
+        for (const key of ["reviewed", "deferred", "excluded"] as const) {
+          const stat = element("span", ` ${key}`);
+          stat.prepend(element("strong", String(result[key])));
+          stats.append(stat);
+        }
+        row.append(stats);
         if ("concepts" in session) {
           function choice(text: string, value: HistoricalSessionSelection) {
             const box = input("checkbox");
@@ -172,7 +206,7 @@ export function workspace(
           }
           if (session.concepts.length)
             choice("Whole session", { sessionId: session.sessionId });
-          else card.append(p("No approved concepts yet."));
+          else identity.append(element("small", "No approved concepts yet."));
           for (const c of session.concepts)
             choice(`${c.title} · ${c.matched} matches`, {
               sessionId: session.sessionId,
@@ -281,16 +315,23 @@ export function workspace(
               review.append(task);
             }
           }
-          card.append(button("Review tasks", load), review);
+          review.hidden = true;
+          const toggle = button("Review tasks", async () => {
+            if (!review.hasChildNodes()) await load();
+            review.hidden = !review.hidden;
+            toggle.textContent = review.hidden ? "Review tasks" : "Hide tasks";
+            toggle.setAttribute("aria-expanded", String(!review.hidden));
+          });
+          toggle.setAttribute("aria-expanded", "false");
+          row.append(toggle);
+          card.append(review);
         }
       }
-      results.append(
-        p(
-          "Queueing scans every reviewed concept in each chosen session once. It does not award credit.",
-        ),
-      );
       if ("conceptId" in page || choices.length)
         results.append(
+          p(
+            "Queueing scans every reviewed concept in each chosen session once. It does not award credit.",
+          ),
           button(
             "conceptId" in page
               ? "Queue scanned sessions on this page"
@@ -313,13 +354,20 @@ export function workspace(
           button("Next sessions", () => preview(filters, page.nextCursor)),
         );
     }
+    function startPreview(concept?: string) {
+      if (!from.reportValidity() || !to.reportValidity()) return;
+      if (from.valueAsNumber > to.valueAsNumber) {
+        status.textContent = "Choose an end date on or after the start date.";
+        to.focus();
+        return;
+      }
+      return preview({ ...bounds(), ...(concept ? { concept } : {}) });
+    }
     if (idea)
-      controls.append(
-        button("Dry run for selected concept", () =>
-          preview({ ...bounds(), concept: idea.id }),
-        ),
+      actions.append(
+        button("Dry run for selected concept", () => startPreview(idea.id)),
       );
-    controls.append(button("Preview by session", () => preview(bounds())));
+    actions.append(button("Preview by session", () => startPreview()));
   }
   function proposal(
     task: HTMLElement,
@@ -361,7 +409,9 @@ export function workspace(
       hint = element("textarea");
     const output = p("");
     output.setAttribute("role", "status");
-    task.addEventListener("input", () => { output.textContent = ""; });
+    task.addEventListener("input", () => {
+      output.textContent = "";
+    });
     task.append(
       label("Citation source", source),
       label("Exact learner excerpt (not needed for a selection)", quote),
