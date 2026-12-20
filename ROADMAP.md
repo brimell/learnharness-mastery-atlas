@@ -4,25 +4,35 @@
 - [x] Establish domain entity/rubric contracts and deterministic mastery projection prototype.
 - [x] Add deterministic evidence-source validation and host-independent graph reconciliation prototypes with focused tests.
 - [x] Build a read-only graph browser preview against the LearnHarness 0.9.2 authoring SDK (API v1, SDK 1.0.0).
-- [ ] Verify the packaged ZIP (not development-mode code) installs, appears disabled, activates, browses graph propositions, deactivates, restarts, and updates in a disposable LearnHarness 0.9.2 profile.
+- [x] Verify the packaged ZIP (not development-mode code) installs, appears disabled, activates, browses graph propositions, deactivates, restarts, and updates in a disposable LearnHarness 0.9.2 profile.
 - [x] Add an injected-filesystem, atomic JSON entity-store prototype with schema-version validation, backup recovery, and focused tests.
 - [x] Commit complete graph scans as one atomic entity batch; reject incomplete scans without changing persisted entities.
 - [ ] Extend persistence to all required records, ordered migrations, transactions, deletion/export, and host-backed filesystem verification; verify code-only updates preserve plugin data and configuration.
-- [ ] Add mock host adapter tests.
-- [ ] Implement real graph/session adapter and incremental reconciliation.
+- [x] Cover graph lifecycle and session reads with mock LearnHarness contexts.
+- [x] Connect the LearnHarness 0.9.2 proposition adapter to the entity store; browse active entities after startup/on-demand reconciliation.
+- [x] Add the SDK-backed session reader prototype for summary discovery and on-demand plain-text message lookup; it is not yet wired into assessment jobs.
+- [x] Add provenance-aware extraction prototypes for built-in question answers and native practice-thinking text from unambiguous saved records; cover with mock SDK fixtures.
+- [x] Add a conservative eligibility gate for projected session sources; verify native selections against the bound call and saved display snapshot, keep selections separate from quotes, and default assistance to unknown.
+- [ ] Verify native answer and practice records against real saved desktop sessions.
+- [x] Add an assistance-review provenance gate for native response candidates; require an exact preceding tutor quote and never infer independence from missing context.
+- [x] Check native evidence proposals against separately reviewed, task-bound rubric criteria and exact saved learner citations; return provenance-checked proposals, not evidence.
+- [ ] Produce reviewed criterion scopes for tasks, verify the meaning of cited responses and assistance, establish conditions for independent performance, and resolve ambiguous source types.
+- [x] Add a single-owner durable job-store prototype with schema migration, idempotent enqueue, atomic claims/checkpoints, cancellation, retry scheduling, and expired-lease recovery.
+- [ ] Wire session reads into assessment jobs after context checks and job persistence are in place.
+- [ ] Implement bounded scheduling and incremental reconciliation where the host supports it.
 - [ ] Build rubric generation, source validation, evidence persistence, and projection rebuild vertical slice.
-- [ ] Implement idempotent historical backfill with dry-run, checkpoints, cancellation and recovery.
+- [ ] NEXT: Implement idempotent historical backfill with dry-run, checkpoints, cancellation and recovery (select individual concepts to backfill).
 - [ ] Add tutor tools and useful UI.
 - [ ] Add diagnosis, relationship assessment, retention scheduling and recommendation ranking.
 - [ ] Add methodology research, evaluation corpus, privacy and operational documentation.
-- [x] Add release manifest/version checks, ZIP packaging and bounded archive preflight, release workflow, and publication documentation. Local checks are not an official catalogue validator.
+- [x] Add release manifest/version checks, deterministic ZIP packaging and bounded archive preflight, release workflow, and publication documentation. Local checks are not an official catalogue validator.
 - [ ] Validate the release workflow end-to-end on an authorized private test repository; verify upstream LearnHarness v0.9.2 SDK generation in CI.
-- [ ] Before publication: complete functional assessment vertical slice, establish educational validity evidence, finish privacy/operational review, test exact packaged artifact in supported host, and obtain explicit authorization to make the repository public, add topic, push a tag, and publish.
+- [ ] Before publication: complete the functional assessment vertical slice, establish educational validity evidence, finish privacy/operational review, test the exact packaged artifact in a supported host, and obtain explicit authorization to make the repository public, add the topic, push a tag, and publish.
 
 ## Status distinctions
 
-**Implemented in source:** read-only graph browser preview; experimental deterministic evidence validation, graph reconciliation, mastery projection and atomic JSON entity-store primitives; release scripts and workflow.
+**Implemented in source:** read-only graph browser preview; experimental deterministic evidence validation, graph reconciliation, mastery projection, source eligibility, session-projection, and atomic JSON entity/job-store primitives; release scripts and workflow. The session/assessment and job-store work remains experimental and is not a complete assessment workflow.
 
-**Verified locally:** current host-independent typecheck/tests/build and synthetic archive validation (see release documentation and CI); official LearnHarness catalogue acceptance is not verifiable locally.
+**Verified locally:** formatting, linting, type checking, host-independent tests, public SDK-targeted compilation, and synthetic release-archive validation (see release documentation and CI); official catalogue acceptance is not verifiable locally.
 
-**Not verified / planned:** supported-host package installation and lifecycle, persisted-data preservation across an installed package update, completed end-to-end assessment, release-workflow live execution, and educational validity. None of these are claimed as complete.
+**Not verified / planned:** supported-host package installation and lifecycle, persisted-data preservation across an installed package update, real saved-session projection compatibility, completed end-to-end assessment, release-workflow live execution, and educational validity. None of these are claimed as complete.

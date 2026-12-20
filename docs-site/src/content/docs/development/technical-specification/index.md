@@ -434,7 +434,7 @@ Use appropriate concurrency controls and busy timeouts.
 
 ### 5.5 Migrations
 
-Implement ordered, transactional migrations.
+Implement ordered, transactional migrations. The JSON snapshot prototype loads v1 entity snapshots without writing on open. Its first successful mutation commits the v2 entity-and-job snapshot by atomic replacement, retaining the previous valid primary as a recovery backup. Broader record migrations remain planned.
 
 Requirements:
 
@@ -653,6 +653,10 @@ Do not accept paraphrases as literal quotations.
 
 Where the learner provides code, mathematics or structured responses, preserve the relevant source spans.
 
+The experimental native proposal gate requires a separately reviewed set of elicited criteria for the exact session, task prompt, and tool occurrence. A rubric entry by itself does not prove elicitation; a model cannot supply its own criterion scope. With no matching reviewed scope, defer. The gate checks every target against the approved entity, rubric ID, rubric version, and item ID. It rejects the whole proposal if any target or citation fails validation.
+
+Native quotes must match verbatim within one saved learner channel (`text`, `other`, or practice `working`). The gate returns the first exact matching span as UTF-16 offsets (start inclusive, end exclusive), not the quoted text. A selection citation references a selected index in the saved display order, never the option label as a quote or an authored index. Selection alone does not demonstrate the learner's reasoning. These checks establish provenance only: the output retains proposed outcomes and unknown assistance, not persistable evidence. Production of reviewed scopes and semantic interpretation are not wired up.
+
 ### 7.4 Independence
 
 Use task fingerprints to identify repeated or substantially equivalent tasks.
@@ -687,6 +691,8 @@ Assisted answers can provide useful diagnostic evidence.
 However, they must not establish independent competence.
 
 The system cannot reliably detect external assistance. Document this limitation.
+
+The experimental assistance-review gate checks a proposed `minor_prompt`, `substantial_hint`, or `worked_solution` against the exact saved submission identity and bound task. It accepts citations only from unambiguous tutor text earlier in saved message order. It returns provenance and the proposed level, not a transcript excerpt or a semantic judgment. Text omitted by the adapter is not reviewable, and missing support or a claim of independence leaves assistance `unknown`. Semantic review of how the cited text applies to the task, affirmative conditions for independence, and pipeline integration are still pending.
 
 ---
 
@@ -1517,6 +1523,10 @@ Cancellation should stop new work and cancel in-flight operations where supporte
 ## 16. Persistent job queue
 
 Implement a local durable job queue.
+
+**Implemented prototype:** a single-owner JSON store deduplicates enqueue requests by key, claims due jobs by priority and schedule, and checkpoints progress under a renewable lease. Claiming also recovers expired leases within the attempt budget. Cancellation and lease expiry prevent further updates from the stale attempt. Payloads are limited to small scalar metadata, and failures use fixed categories rather than free-form errors.
+
+**Still planned:** active workers and cooperative aborts, priority fairness, backoff policy, pause/resume controls, execution history, resource budgets, and atomic evidence/session/job commits. The current store does not coordinate multiple writers or guarantee exactly-once execution.
 
 ```typescript
 type JobStatus =
@@ -2380,7 +2390,7 @@ Exit criteria:
 - Data survives restart.
 - Jobs recover safely.
 
-For implementation status, see [the roadmap](../../project/roadmap/) and [the host capability matrix](../host-integration/). The LearnHarness 0.9.2 session reader supports on-demand native session reads, local summary filtering, and provenance-aware extraction of built-in question answers and native practice-thinking text. These projections are not assessment evidence on their own. Eligibility, assistance classification, and job integration remain unimplemented.
+For implementation status, see [the roadmap](../../project/roadmap/) and [the host capability matrix](../host-integration/). The LearnHarness 0.9.2 session reader supports on-demand native session reads, local summary filtering, and provenance-aware extraction of built-in question answers and native practice-thinking text. Selected question options must match both the saved display snapshot and the authored options; they are not quote sources. An eligibility gate routes unambiguous responses as candidates, not evidence. A provenance gate checks assistance proposals against earlier tutor text; semantic assistance review and worker integration remain unimplemented.
 
 ### Phase 2 — Assessment engine
 

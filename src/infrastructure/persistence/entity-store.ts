@@ -1,5 +1,7 @@
 import type { AssessableEntity } from "../../domain/entities";
 import type { GraphEntityStore } from "../../application/graph-sync/reconcile";
+import type { BackgroundJob, JobClaim, JobFailure, JobLease, JobProgress, JobRequest, JobStore } from "../../application/jobs";
+import { isCount, isJobFailure, isJobProgress, isJobRecord, isJobRequest } from "./job-record";
 
 export interface AtomicJsonFileSystem {
   readFile(path: string): Promise<string | null>;
@@ -13,12 +15,17 @@ export interface EntityStore extends GraphEntityStore {
   close(): Promise<void>;
 }
 
-interface SnapshotV1 {
-  schemaVersion: 1;
-  entities: AssessableEntity[];
+interface StoreState {
+  entities: ReadonlyMap<string, AssessableEntity>;
+  jobs: ReadonlyMap<string, BackgroundJob>;
 }
 
-const SCHEMA_VERSION = 1;
+interface Change<T> {
+  next?: StoreState;
+  result: T;
+}
+
+const SCHEMA_VERSION = 2;
 const ENTITY_ID_PATTERN = /^[^\u0000-\u001f]{1,512}$/u;
 
 function validateEntity(value: unknown): value is AssessableEntity {
@@ -39,10 +46,12 @@ function validateEntity(value: unknown): value is AssessableEntity {
 
 class UnsupportedSchemaVersionError extends Error {}
 
-function decodeSnapshot(contents: string): Map<string, AssessableEntity> {
+function decodeSnapshot(contents: string): StoreState {
   const parsed: unknown = JSON.parse(contents);
   if (!parsed || typeof parsed !== "object") throw new Error("Snapshot root must be an object");
-  const candidate = parsed as { schemaVersion?: unknown; entities?: unknown };
+  let candidate = parsed as { schemaVersion?: unknown; entities?: unknown; jobs?: unknown };
+  // Apply forward migrations in order before validating the current schema.
+  if (candidate.schemaVersion === 1) candidate = { ...candidate, schemaVersion: 2, jobs: [] };
   if (candidate.schemaVersion !== SCHEMA_VERSION) {
     throw new UnsupportedSchemaVersionError(`Unsupported entity-store schema version: ${String(candidate.schemaVersion)}`);
   }
@@ -53,16 +62,44 @@ function decodeSnapshot(contents: string): Map<string, AssessableEntity> {
     if (entities.has(item.id)) throw new Error(`Snapshot contains duplicate entity identifier: ${item.id}`);
     entities.set(item.id, item);
   }
-  return entities;
+  if (!Array.isArray(candidate.jobs)) throw new Error("Snapshot jobs must be an array");
+  const jobs = new Map<string, BackgroundJob>();
+  const keys = new Set<string>();
+  for (const item of candidate.jobs) {
+    if (!isJobRecord(item)) throw new Error("Snapshot contains an invalid job");
+    if (jobs.has(item.id) || keys.has(item.idempotencyKey)) throw new Error("Snapshot contains a duplicate job");
+    jobs.set(item.id, item);
+    keys.add(item.idempotencyKey);
+  }
+  return { entities, jobs };
+}
+
+function releaseLease(job: BackgroundJob, status: BackgroundJob["status"], now: number): BackgroundJob {
+  const next = { ...job, status, updatedAt: Math.max(job.updatedAt, now) };
+  delete next.leaseExpiresAt;
+  return next;
+}
+
+function compareJobs(a: BackgroundJob, b: BackgroundJob): number {
+  return b.priority - a.priority || a.availableAt - b.availableAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+}
+
+function assertLeaseDuration(leaseMs: number): void {
+  if (!isCount(leaseMs) || leaseMs === 0) throw new Error("Invalid job lease duration");
+}
+
+function leaseExpiry(now: number, leaseMs: number): number {
+  const expires = now + leaseMs;
+  if (!isCount(expires)) throw new Error("Invalid job lease expiry");
+  return expires;
 }
 
 /**
- * Durable entity store using write-temp-then-rename snapshots. The host supplies
- * filesystem operations so domain/application code stays host-independent.
- * A valid .bak snapshot is used when the primary file is corrupt.
+ * Single-owner store using write-temp-then-rename snapshots. A valid .bak
+ * snapshot is used when the primary file is corrupt. Use one open instance per path.
  */
-export class AtomicJsonEntityStore implements EntityStore {
-  private entities = new Map<string, AssessableEntity>();
+export class AtomicJsonEntityStore implements EntityStore, JobStore {
+  private state: StoreState = { entities: new Map(), jobs: new Map() };
   private primarySnapshot: string | null = null;
   private readonly backupPath: string;
   private readonly tempPath: string;
@@ -73,25 +110,31 @@ export class AtomicJsonEntityStore implements EntityStore {
     private readonly fs: AtomicJsonFileSystem,
     private readonly path: string,
     tempPath: string,
+    private readonly clock: () => number,
   ) {
     this.backupPath = `${path}.bak`;
     this.tempPath = tempPath;
   }
 
-  static async open(fs: AtomicJsonFileSystem, path: string, tempPath = `${path}.tmp`): Promise<AtomicJsonEntityStore> {
+  static async open(
+    fs: AtomicJsonFileSystem,
+    path: string,
+    tempPath = `${path}.tmp`,
+    clock = Date.now,
+  ): Promise<AtomicJsonEntityStore> {
     if (!path.trim()) throw new Error("Entity-store path must not be empty");
-    const store = new AtomicJsonEntityStore(fs, path, tempPath);
+    const store = new AtomicJsonEntityStore(fs, path, tempPath, clock);
     const primary = await fs.readFile(path);
     if (primary !== null) {
       try {
-        store.entities = decodeSnapshot(primary);
+        store.state = decodeSnapshot(primary);
         store.primarySnapshot = primary;
       } catch (primaryError) {
         if (primaryError instanceof UnsupportedSchemaVersionError) throw primaryError;
         const backup = await fs.readFile(store.backupPath);
         if (backup === null) throw new Error(`Primary persistence snapshot is invalid and no backup is available: ${String(primaryError)}`);
         try {
-          store.entities = decodeSnapshot(backup);
+          store.state = decodeSnapshot(backup);
         } catch (backupError) {
           throw new Error(`Persistence recovery failed; primary: ${String(primaryError)}; backup: ${String(backupError)}`);
         }
@@ -102,7 +145,7 @@ export class AtomicJsonEntityStore implements EntityStore {
 
   async listHostEntities(): Promise<AssessableEntity[]> {
     this.ensureOpen();
-    return [...this.entities.values()].filter(entity => entity.hostId !== undefined).map(entity => structuredClone(entity));
+    return [...this.state.entities.values()].filter(entity => entity.hostId !== undefined).map(entity => structuredClone(entity));
   }
 
   async putEntity(entity: AssessableEntity): Promise<void> {
@@ -116,14 +159,133 @@ export class AtomicJsonEntityStore implements EntityStore {
       if (!validateEntity(entity)) throw new Error("Cannot persist an invalid entity");
       return structuredClone(entity);
     });
-    const write = this.writes.then(async () => {
-      const next = new Map(this.entities);
-      for (const entity of values) next.set(entity.id, entity);
-      await this.flush(next);
-      this.entities = next;
+    await this.transact(state => {
+      const entities = new Map(state.entities);
+      for (const entity of values) entities.set(entity.id, entity);
+      return { next: { ...state, entities }, result: undefined };
     });
-    this.writes = write.catch(() => {});
-    await write;
+  }
+
+  async enqueueJob(request: JobRequest): Promise<BackgroundJob> {
+    if (!isJobRequest(request)) throw new Error("Cannot persist an invalid job request");
+    const { id, type, idempotencyKey, payload, priority, maxAttempts, availableAt } = request;
+    const input = { id, type, idempotencyKey, payload: { ...payload }, priority, maxAttempts, availableAt };
+    return this.transact(state => {
+      const existing = [...state.jobs.values()].find(job => job.idempotencyKey === idempotencyKey);
+      if (existing) return { result: structuredClone(existing) };
+      if (state.jobs.has(id)) throw new Error("Duplicate job identifier");
+      const now = this.now();
+      const job: BackgroundJob = { ...input, status: "pending", attemptCount: 0, createdAt: now, updatedAt: now };
+      return { next: this.withJob(state, job), result: structuredClone(job) };
+    });
+  }
+
+  async getJob(id: string): Promise<BackgroundJob | null> {
+    this.ensureOpen();
+    const job = this.state.jobs.get(id);
+    return job ? structuredClone(job) : null;
+  }
+
+  async claimJob(leaseMs: number): Promise<JobClaim | null> {
+    assertLeaseDuration(leaseMs);
+    return this.transact<JobClaim | null>(state => {
+      const now = this.now();
+      let jobs: Map<string, BackgroundJob> | undefined;
+      let due: BackgroundJob | undefined;
+      for (const previous of state.jobs.values()) {
+        let job = previous;
+        if (job.status === "running" && job.leaseExpiresAt! <= now) {
+          const exhausted = job.attemptCount >= job.maxAttempts;
+          job = { ...releaseLease(job, exhausted ? "failed" : "pending", now), availableAt: now, lastError: "interrupted" };
+          (jobs ??= new Map(state.jobs)).set(job.id, job);
+        }
+        if ((job.status === "pending" || job.status === "retry_wait") && job.availableAt <= now
+          && (!due || compareJobs(job, due) < 0)) due = job;
+      }
+      if (!due) return jobs ? { next: { ...state, jobs }, result: null } : { result: null };
+      const job: BackgroundJob = {
+        ...due, status: "running", attemptCount: due.attemptCount + 1,
+        leaseExpiresAt: leaseExpiry(now, leaseMs), updatedAt: Math.max(due.updatedAt, now),
+      };
+      (jobs ??= new Map(state.jobs)).set(job.id, job);
+      return { next: { ...state, jobs }, result: { job: structuredClone(job), lease: { id: job.id, attemptCount: job.attemptCount } } };
+    });
+  }
+
+  async checkpointJob(lease: JobLease, progress: JobProgress, leaseMs: number): Promise<boolean> {
+    assertLeaseDuration(leaseMs);
+    if (!isJobProgress(progress)) throw new Error("Invalid job checkpoint");
+    const { processed, cursor } = progress;
+    return this.updateLeasedJob(lease, (job, now) => {
+      if (processed < (job.progress?.processed ?? 0)) throw new Error("Job progress cannot move backwards");
+      return {
+        ...job, progress: cursor === undefined ? { processed } : { processed, cursor },
+        leaseExpiresAt: Math.max(job.leaseExpiresAt!, leaseExpiry(now, leaseMs)), updatedAt: Math.max(job.updatedAt, now),
+      };
+    });
+  }
+
+  async completeJob(lease: JobLease): Promise<boolean> {
+    return this.updateLeasedJob(lease, (job, now) => releaseLease(job, "completed", now));
+  }
+
+  async failJob(lease: JobLease, error: JobFailure, retryAt?: number): Promise<boolean> {
+    if (!isJobFailure(error) || (retryAt !== undefined && !isCount(retryAt))) throw new Error("Invalid job failure");
+    if (retryAt !== undefined && (error === "permission" || error === "unsupported" || error === "invalid_input")) {
+      throw new Error("Permanent job failures cannot be retried");
+    }
+    return this.updateLeasedJob(lease, (job, now) => {
+      if (retryAt !== undefined && job.attemptCount < job.maxAttempts) {
+        return { ...releaseLease(job, "retry_wait", now), availableAt: retryAt, lastError: error };
+      }
+      return { ...releaseLease(job, "failed", now), lastError: error };
+    });
+  }
+
+  async cancelJob(id: string): Promise<boolean> {
+    return this.transact(state => {
+      const job = state.jobs.get(id);
+      if (!job || job.status === "completed" || job.status === "failed" || job.status === "cancelled") return { result: false };
+      return { next: this.withJob(state, releaseLease(job, "cancelled", this.now())), result: true };
+    });
+  }
+
+  private updateLeasedJob(lease: JobLease, update: (job: BackgroundJob, now: number) => BackgroundJob): Promise<boolean> {
+    const { id, attemptCount } = lease;
+    return this.transact(state => {
+      const job = state.jobs.get(id);
+      const now = this.now();
+      if (!job || job.status !== "running" || job.attemptCount !== attemptCount || job.leaseExpiresAt! <= now) {
+        return { result: false };
+      }
+      return { next: this.withJob(state, update(job, now)), result: true };
+    });
+  }
+
+  private withJob(state: StoreState, job: BackgroundJob): StoreState {
+    const jobs = new Map(state.jobs);
+    jobs.set(job.id, job);
+    return { ...state, jobs };
+  }
+
+  private now(): number {
+    const now = this.clock();
+    if (!isCount(now)) throw new Error("Invalid job clock timestamp");
+    return now;
+  }
+
+  private transact<T>(apply: (state: StoreState) => Change<T>): Promise<T> {
+    this.ensureOpen();
+    const write = this.writes.then(async () => {
+      const { next, result } = apply(this.state);
+      if (next) {
+        await this.flush(next);
+        this.state = next;
+      }
+      return result;
+    });
+    this.writes = write.then(() => {}, () => {});
+    return write;
   }
 
   async close(): Promise<void> {
@@ -131,8 +293,8 @@ export class AtomicJsonEntityStore implements EntityStore {
     await this.writes;
   }
 
-  private async flush(entities: ReadonlyMap<string, AssessableEntity>): Promise<void> {
-    const snapshot: SnapshotV1 = { schemaVersion: SCHEMA_VERSION, entities: [...entities.values()] };
+  private async flush(state: StoreState): Promise<void> {
+    const snapshot = { schemaVersion: SCHEMA_VERSION, entities: [...state.entities.values()], jobs: [...state.jobs.values()] };
     const serialized = JSON.stringify(snapshot);
     try {
       if (this.primarySnapshot !== null) {

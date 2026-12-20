@@ -21,12 +21,19 @@ const entity = (id, title = 'Concept') => ({
   contentHash: 'hash', version: 1, origin: 'host', createdAt: 1, updatedAt: 2,
 });
 
+const job = (id, overrides = {}) => ({
+  id, type: 'historical_assessment', idempotencyKey: `history:${id}`, payload: {},
+  priority: 0, maxAttempts: 2, availableAt: 100, ...overrides,
+});
+
 test('atomic entity store persists and reloads entities with schema version', async () => {
   const fs = new MemoryFileSystem();
   const store = await AtomicJsonEntityStore.open(fs, 'data/entities.json');
   await store.putEntity(entity('node:1'));
   await store.close();
-  assert.equal(JSON.parse(fs.files.get('data/entities.json')).schemaVersion, 1);
+  assert.deepEqual(JSON.parse(fs.files.get('data/entities.json')), {
+    schemaVersion: 2, entities: [entity('node:1')], jobs: [],
+  });
   const reopened = await AtomicJsonEntityStore.open(fs, 'data/entities.json');
   assert.deepEqual(await reopened.listHostEntities(), [entity('node:1')]);
 });
@@ -70,4 +77,200 @@ test('a failed batch is not visible or included in a subsequent successful write
   await store.close();
   const reopened = await AtomicJsonEntityStore.open(fs, path);
   assert.deepEqual(await reopened.listHostEntities(), [entity('node:1'), entity('node:3'), entity('node:4')]);
+});
+
+test('v1 stays on disk until the first mutation and is backed up verbatim', async () => {
+  const fs = new MemoryFileSystem();
+  const path = 'data/entities.json';
+  const entities = [entity('node:1')];
+  const original = JSON.stringify({ schemaVersion: 1, entities }, null, 2);
+  fs.files.set(path, original);
+
+  const store = await AtomicJsonEntityStore.open(fs, path, undefined, () => 100);
+  assert.deepEqual(await store.listHostEntities(), entities);
+  assert.equal(await store.getJob('first'), null);
+  assert.equal(fs.files.get(path), original);
+  assert.equal(fs.files.has(`${path}.bak`), false);
+
+  fs.failRenameTo = path;
+  await assert.rejects(store.enqueueJob(job('first')), /rename failed/);
+  assert.equal(fs.files.get(path), original);
+  assert.equal(fs.files.get(`${path}.bak`), original);
+  assert.equal(await store.getJob('first'), null);
+  fs.failRenameTo = undefined;
+
+  const first = await store.enqueueJob(job('first'));
+  assert.equal(fs.files.get(`${path}.bak`), original);
+  assert.deepEqual(JSON.parse(fs.files.get(path)), { schemaVersion: 2, entities, jobs: [first] });
+  await store.close();
+
+  const reopened = await AtomicJsonEntityStore.open(fs, path, undefined, () => 100);
+  assert.deepEqual(await reopened.listHostEntities(), entities);
+  assert.deepEqual(await reopened.getJob('first'), first);
+});
+
+test('job idempotency survives concurrent enqueue and restart', async () => {
+  const fs = new MemoryFileSystem();
+  const path = 'data/entities.json';
+  const store = await AtomicJsonEntityStore.open(fs, path, undefined, () => 100);
+  const duplicate = job('duplicate', { idempotencyKey: 'history:first', priority: 10 });
+  const [first, second] = await Promise.all([
+    store.enqueueJob(job('first')),
+    store.enqueueJob(duplicate),
+  ]);
+  assert.equal(first.id, 'first');
+  assert.deepEqual(second, first);
+  assert.equal(await store.getJob('duplicate'), null);
+  await store.close();
+
+  const reopened = await AtomicJsonEntityStore.open(fs, path, undefined, () => 100);
+  assert.deepEqual(await reopened.enqueueJob(duplicate), first);
+  await assert.rejects(reopened.enqueueJob(job('first', { idempotencyKey: 'history:other' })));
+  assert.deepEqual(await reopened.getJob('first'), first);
+  assert.equal(await reopened.getJob('duplicate'), null);
+});
+
+test('concurrent claims take distinct due jobs in priority, time, then id order', async () => {
+  const fs = new MemoryFileSystem();
+  let now = 100;
+  const store = await AtomicJsonEntityStore.open(fs, 'data/entities.json', undefined, () => now);
+  for (const request of [
+    job('future', { priority: 10, availableAt: 101 }),
+    job('low', { priority: 1, availableAt: 80 }),
+    job('b', { priority: 2, availableAt: 95 }),
+    job('a', { priority: 2, availableAt: 95 }),
+    job('early', { priority: 2, availableAt: 90 }),
+  ]) await store.enqueueJob(request);
+
+  const claims = await Promise.all(Array.from({ length: 5 }, () => store.claimJob(20)));
+  assert.deepEqual(claims.map(claim => claim?.job.id ?? null), ['early', 'a', 'b', 'low', null]);
+  for (const { job: claimed, lease } of claims.slice(0, 4)) {
+    assert.equal(claimed.status, 'running');
+    assert.deepEqual(lease, { id: claimed.id, attemptCount: 1 });
+  }
+  now = 101;
+  const future = await store.claimJob(20);
+  assert.equal(future.job.id, 'future');
+  assert.equal(await store.completeJob(future.lease), true);
+  assert.equal((await store.getJob('future')).status, 'completed');
+  assert.equal(await store.claimJob(20), null);
+});
+
+test('entity and job mutations share atomic writes; failed checkpoints do not leak', async () => {
+  const fs = new MemoryFileSystem();
+  const path = 'data/entities.json';
+  const store = await AtomicJsonEntityStore.open(fs, path, undefined, () => 100);
+  await Promise.all([store.putEntity(entity('node:1')), store.enqueueJob(job('first'))]);
+  const { lease } = await store.claimJob(20);
+  assert.equal(await store.checkpointJob(lease, { processed: 1, cursor: 'one' }, 30), true);
+  const before = await store.getJob('first');
+  const snapshot = fs.files.get(path);
+
+  fs.failRenameTo = path;
+  await assert.rejects(store.checkpointJob(lease, { processed: 2, cursor: 'two' }, 40), /rename failed/);
+  assert.deepEqual(await store.getJob('first'), before);
+  assert.equal(fs.files.get(path), snapshot);
+
+  fs.failRenameTo = undefined;
+  await store.putEntity(entity('node:2'));
+  await store.close();
+  const reopened = await AtomicJsonEntityStore.open(fs, path, undefined, () => 100);
+  assert.deepEqual(await reopened.listHostEntities(), [entity('node:1'), entity('node:2')]);
+  assert.deepEqual(await reopened.getJob('first'), before);
+});
+
+test('checkpoint renewal and progress survive restart; expiry fences stale workers and exhausts attempts', async () => {
+  const fs = new MemoryFileSystem();
+  const path = 'data/entities.json';
+  let now = 100;
+  const clock = () => now;
+  const store = await AtomicJsonEntityStore.open(fs, path, undefined, clock);
+  await store.enqueueJob(job('resumable'));
+  const { lease } = await store.claimJob(10);
+  const progress = { processed: 3, cursor: 'third' };
+  now = 105;
+  assert.equal(await store.checkpointJob(lease, progress, 20), true);
+  await assert.rejects(store.checkpointJob(lease, { processed: 2, cursor: 'second' }, 100), /progress cannot move backwards/);
+  await store.close();
+
+  const reopened = await AtomicJsonEntityStore.open(fs, path, undefined, clock);
+  now = 111;
+  assert.equal(await reopened.claimJob(10), null);
+  assert.deepEqual((await reopened.getJob('resumable')).progress, progress);
+  now = 126;
+  assert.equal(await reopened.checkpointJob(lease, { processed: 4 }, 10), false);
+  assert.equal(await reopened.completeJob(lease), false);
+  assert.equal(await reopened.failJob(lease, 'network'), false);
+  const resumed = await reopened.claimJob(10);
+  assert.deepEqual(resumed.lease, { id: 'resumable', attemptCount: 2 });
+  assert.deepEqual(resumed.job.progress, progress);
+  assert.equal(await reopened.checkpointJob(lease, { processed: 4 }, 10), false);
+  assert.equal(await reopened.completeJob(lease), false);
+  assert.equal(await reopened.failJob(lease, 'network'), false);
+  assert.deepEqual(await reopened.getJob('resumable'), resumed.job);
+
+  now = 137;
+  assert.equal(await reopened.claimJob(10), null);
+  const exhausted = await reopened.getJob('resumable');
+  assert.equal(exhausted.status, 'failed');
+  assert.equal(exhausted.attemptCount, 2);
+  assert.equal(await reopened.completeJob(resumed.lease), false);
+});
+
+test('retry waits until due; cancellation is terminal and invalidates a live lease', async () => {
+  const fs = new MemoryFileSystem();
+  const path = 'data/entities.json';
+  let now = 100;
+  const clock = () => now;
+  const store = await AtomicJsonEntityStore.open(fs, path, undefined, clock);
+  const request = job('retry', { maxAttempts: 3 });
+  await store.enqueueJob(request);
+  const first = await store.claimJob(10);
+  assert.equal(await store.failJob(first.lease, 'network', 120), true);
+  const waiting = await store.getJob('retry');
+  assert.equal(waiting.status, 'retry_wait');
+  assert.equal(waiting.lastError, 'network');
+  assert.equal(waiting.availableAt, 120);
+  now = 119;
+  assert.equal(await store.claimJob(10), null);
+  now = 120;
+  const second = await store.claimJob(10);
+  assert.deepEqual(second.lease, { id: 'retry', attemptCount: 2 });
+
+  assert.equal(await store.cancelJob('retry'), true);
+  assert.equal(await store.checkpointJob(second.lease, { processed: 1 }, 10), false);
+  assert.equal(await store.completeJob(second.lease), false);
+  assert.equal(await store.failJob(second.lease, 'network', 140), false);
+  assert.equal(await store.cancelJob('retry'), false);
+  await store.close();
+
+  now = 150;
+  const reopened = await AtomicJsonEntityStore.open(fs, path, undefined, clock);
+  const cancelled = await reopened.getJob('retry');
+  assert.equal(cancelled.status, 'cancelled');
+  assert.deepEqual(await reopened.enqueueJob(request), cancelled);
+  assert.equal(await reopened.claimJob(10), null);
+});
+
+test('job schema rejects invalid records and preserves the backup on recovery', async () => {
+  const fs = new MemoryFileSystem();
+  const path = 'data/entities.json';
+  const store = await AtomicJsonEntityStore.open(fs, path, undefined, () => 100);
+  await assert.rejects(store.enqueueJob(job('invalid', { payload: { value: Infinity } })), /invalid job request/);
+  const pending = await store.enqueueJob(job('first'));
+  const safe = fs.files.get(path);
+  await store.claimJob(10);
+  const valid = JSON.parse(fs.files.get(path));
+  await store.close();
+
+  for (const jobs of [
+    [{ ...valid.jobs[0], leaseExpiresAt: null }],
+    [pending, { ...pending, id: 'other' }],
+  ]) {
+    fs.files.set(path, JSON.stringify({ ...valid, jobs }));
+    const recovered = await AtomicJsonEntityStore.open(fs, path, undefined, () => 100);
+    assert.deepEqual(await recovered.getJob('first'), pending);
+    assert.equal(fs.files.get(`${path}.bak`), safe);
+    await recovered.close();
+  }
 });

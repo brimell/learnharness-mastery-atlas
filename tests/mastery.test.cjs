@@ -28,8 +28,12 @@ test('later contradiction surfaces rather than averaging away', () => {
   assert.equal(result.level, 'not_demonstrated');
 });
 
-test('material assistance does not establish independent competence', () => {
-  assert.equal(projectCriterion(criterion, [observation('e1', 'demonstrated', 10, 't1', 'substantial_hint')]).level, 'partial');
+test('assisted or unknown performance does not establish independent competence', () => {
+  for (const assistance of ['minor_prompt', 'substantial_hint', 'worked_solution', 'unknown']) {
+    const result = projectCriterion(criterion, [observation('e1', 'demonstrated', 10, 't1', assistance)]);
+    assert.equal(result.level, 'partial', assistance);
+    assert.equal(result.lastDemonstratedAt, undefined, assistance);
+  }
 });
 
 test('essential unassessed criterion prevents competent dimension summary', () => {

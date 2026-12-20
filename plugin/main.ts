@@ -13,7 +13,7 @@ function mount(root: HTMLElement, signal: AbortSignal, ctx: PluginFrontendContex
   const panel = element("div");
   panel.className = "mastery-atlas";
   const browse = element("section");
-  const label = element("label", "Search ideas");
+  const label = element("label", "Search concepts");
   const search = element("input");
   search.type = "search";
   label.append(search);
@@ -27,8 +27,8 @@ function mount(root: HTMLElement, signal: AbortSignal, ctx: PluginFrontendContex
   previous.type = next.type = "button";
   pager.append(previous, next);
   const refreshSlot = element("div");
-  browse.append(element("h2", "1. Browse ideas"), label, refreshSlot, status, list, pager);
-  panel.append(element("p", "Explore ideas from your LearnHarness graph. A graph idea is not evidence of what you know."), browse, detail);
+  browse.append(element("h2", "1. Browse concepts"), label, refreshSlot, status, list, pager);
+  panel.append(element("p", "Explore concepts from your LearnHarness graph. A graph concept is not evidence of what you know."), browse, detail);
   root.append(panel);
 
   let ideas: GraphIdea[] = [];
@@ -39,9 +39,9 @@ function mount(root: HTMLElement, signal: AbortSignal, ctx: PluginFrontendContex
   let disposed = false;
   function renderDetail(): void {
     const idea = ideas.find(item => item.id === selected);
-    detail.replaceChildren(element("h2", "2. Inspect an idea"));
+    detail.replaceChildren(element("h2", "2. Inspect a concept"));
     if (!idea) {
-      detail.append(element("p", "Choose an idea to see its source statement."));
+      detail.append(element("p", "Choose a concept to see its source statement."));
       return;
     }
     detail.append(element("h3", idea.name), element("p", idea.statement), element("p", "Unassessed — this view does not collect learner evidence."));
@@ -69,10 +69,10 @@ function mount(root: HTMLElement, signal: AbortSignal, ctx: PluginFrontendContex
     next.disabled = start + pageSize >= matches.length;
     pager.hidden = matches.length <= pageSize;
     const count = matches.length === 0
-      ? (ideas.length === 0 ? "No ideas in the graph." : "No ideas match your search.")
-      : `${start + 1}–${Math.min(start + pageSize, matches.length)} of ${matches.length} ideas`;
-    status.textContent = loading ? "Syncing graph ideas…" : error
-      ? (ideas.length ? `Could not refresh. Showing the last loaded graph. ${count}` : "Could not sync graph ideas. Try Refresh ideas.")
+      ? (ideas.length === 0 ? "No concepts in the graph." : "No concepts match your search.")
+      : `${start + 1}–${Math.min(start + pageSize, matches.length)} of ${matches.length} concepts`;
+    status.textContent = loading ? "Syncing graph concepts…" : error
+      ? (ideas.length ? `Could not refresh. Showing the last loaded graph. ${count}` : "Could not sync graph concepts. Try Refresh concepts.")
       : count;
   }
   async function refresh(): Promise<void> {
@@ -95,7 +95,7 @@ function mount(root: HTMLElement, signal: AbortSignal, ctx: PluginFrontendContex
       }
     }
   }
-  const refreshButton = ctx.ui.mountButton(refreshSlot, { label: "Refresh ideas", onClick: refresh }, { signal });
+  const refreshButton = ctx.ui.mountButton(refreshSlot, { label: "Refresh concepts", onClick: refresh }, { signal });
   search.addEventListener("input", () => { page = 0; renderList(); });
   previous.addEventListener("click", () => { page--; renderList(); if (previous.disabled) next.focus(); });
   next.addEventListener("click", () => { page++; renderList(); if (next.disabled) previous.focus(); });

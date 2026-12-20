@@ -12,10 +12,10 @@ import { join, resolve } from "node:path";
 import { build } from "esbuild";
 
 const root = resolve(import.meta.dirname, "..");
-const authoring = process.argv[2];
+const authoring = process.argv[2] ?? process.env.LEARNHARNESS_PLUGIN_AUTHORING;
 if (!authoring)
   throw new Error(
-    "Pass the path to the LearnHarness 0.9.2 plugin-authoring directory",
+    "Set LEARNHARNESS_PLUGIN_AUTHORING to the LearnHarness 0.9.2 plugin-authoring directory, or pass its path as the first argument",
   );
 const bundle = JSON.parse(readFileSync(join(authoring, "bundle.json"), "utf8"));
 if (
@@ -27,7 +27,9 @@ if (
     "Expected the LearnHarness 0.9.2 authoring bundle (API v1, SDK 1.0.0)",
   );
 }
-const dist = join(root, "dist");
+const dist = resolve(
+  process.env.LEARNHARNESS_PLUGIN_OUTPUT ?? join(root, "dist"),
+);
 const unsafe = (path, predicate) => {
   const entry = lstatSync(path, { throwIfNoEntry: false });
   return entry !== undefined && predicate(entry);
@@ -64,6 +66,7 @@ try {
     );
   check("ESNext", "main.ts");
   check("CommonJS", "backend.ts");
+  check("CommonJS", "session-adapter.ts");
   await Promise.all([
     build({
       entryPoints: [join(import.meta.dirname, "main.ts")],

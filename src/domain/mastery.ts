@@ -15,7 +15,7 @@ export interface DimensionProjection {
   assessedCriteria: number; applicableCriteria: number; unresolvedCriteria: string[];
 }
 
-const independent = (o: Observation): boolean => o.assistance === "independent" || o.assistance === "minor_prompt";
+const independent = (o: Observation): boolean => o.assistance === "independent";
 
 export function projectCriterion(criterion: Criterion, observations: Observation[]): CriterionProjection {
   const eligible = observations.filter(o => o.criterionId === criterion.id && o.outcome !== "indeterminate");
