@@ -1540,7 +1540,7 @@ Implement a local durable job queue.
 
 Historical discovery schedules at most two retries for unclassified scan errors. The delay is sampled from the upper half of an exponentially increasing window (500–1,000 ms, then 1,000–2,000 ms; ceiling capped at 30 seconds). The due time survives restart. A retry still requires a manual run; no timer starts. A changed review revision invalidates the queued input: fail without retry and require a fresh preview.
 
-**Still planned:** active workers and cooperative aborts, priority fairness, retry policies beyond historical discovery, pause/resume controls, execution history, resource budgets, and atomic evidence/session/job commits. The current store does not coordinate multiple writers or guarantee exactly-once execution.
+**Still planned:** active workers and cooperative aborts, retry policies beyond historical discovery, pause/resume controls, execution history, resource budgets, and atomic evidence/session/job commits. The current store does not coordinate multiple writers or guarantee exactly-once execution.
 
 ```typescript
 type JobStatus =
@@ -1591,6 +1591,8 @@ Support job types for:
 - Use abort signals for model requests.
 - Prioritise interactive assessment over large historical jobs.
 - Avoid starving low-priority jobs.
+
+The single-owner store normally claims due work by priority, then due time and ID. Once any eligible job has been ready for a minute, the oldest ready job wins, with normal ordering for ties. Ready time starts at the later of the scheduled time and last state change, so retries and newly submitted backdated requests cannot jump the queue. Type-specific workers never claim other job types.
 
 ### 16.2 Retries
 
