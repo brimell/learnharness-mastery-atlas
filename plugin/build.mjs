@@ -97,6 +97,18 @@ try {
       throw new Error(`Unsafe build target: ${name}`);
     copyFileSync(source, target);
   }
+  const assets = join(import.meta.dirname, "assets");
+  if (unsafe(assets, (entry) => !entry.isDirectory()))
+    throw new Error("Unsafe plugin assets directory");
+  if (unsafe(join(dist, "assets"), (entry) => !entry.isDirectory()))
+    throw new Error("Unsafe build assets directory");
+  mkdirSync(join(dist, "assets"), { recursive: true });
+  for (const name of ["icon.svg"]) {
+    const source = join(assets, name);
+    if (unsafe(source, (entry) => !entry.isFile()))
+      throw new Error(`Unsafe plugin asset: ${name}`);
+    copyFileSync(source, join(dist, "assets", name));
+  }
 } finally {
   rmSync(stage, { recursive: true, force: true });
 }
