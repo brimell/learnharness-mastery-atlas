@@ -11,6 +11,11 @@ export interface SessionQuery { cursor?: string; limit?: number; fromTimestamp?:
 export interface SessionSummary { id: string; updatedAt: number }
 export interface HostToolOccurrence { messageId: string; toolCallId: string; toolName: string; contentIndex: number }
 export interface HostSelectedOption { index: number; label: string; value: string }
+export type HostQuestionContext =
+  | Readonly<{ kind: "free-text"; details?: string }>
+  | Readonly<{ kind: "choice"; details?: string; multiSelect: boolean; options: readonly Readonly<HostSelectedOption>[] }>;
+export type HostPracticeContext = Readonly<{ kind: "practice"; mode: "recall" | "discrimination" | "composition" }>;
+export type HostTaskContext = HostQuestionContext | HostPracticeContext;
 interface HostMessageIdentity { id: string; timestamp: number }
 export type HostMessage = HostMessageIdentity & (
   | { kind: "text"; author: "learner" | "tutor" | "system"; text: string }
@@ -19,8 +24,10 @@ export type HostMessage = HostMessageIdentity & (
       prompt: string; purpose: "knowledge-check" | "unspecified";
       answeredAt: string; dontKnow: boolean; selections: HostSelectedOption[];
       text?: string; other?: string; thinking?: string; readingThinking?: string;
+      taskContext?: HostQuestionContext;
     }
-  | { kind: "practice-thinking"; author: "learner"; problem: HostToolOccurrence; acknowledgementId: string; prompt: string; text: string }
+  | { kind: "practice-thinking"; author: "learner"; problem: HostToolOccurrence; acknowledgementId: string; prompt: string; text: string;
+      taskContext?: HostPracticeContext }
 );
 export interface HostSession { id: string; messages: HostMessage[]; updatedAt: number }
 export interface SessionReader {

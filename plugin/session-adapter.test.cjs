@@ -85,6 +85,9 @@ test('built-in answers keep separate learner channels and bound call provenance'
     id: submission.id, timestamp: submission.timestamp, kind: 'question-answer', author: 'learner',
     question: occurrence('quiz'), prompt: ' Why? ', purpose: 'knowledge-check',
     answeredAt: updatedAt, dontKnow: false, selections: details.answers,
+    taskContext: { kind: 'choice', multiSelect: false, options: [
+      { index: 1, label: 'Option A', value: 'Option A' }, { index: 2, label: 'Option B', value: 'Option B' },
+    ] },
     thinking: details.thinking, readingThinking: details.readingThinking,
   };
   assert.deepEqual((await reader.getSession('a')).messages, [
@@ -103,7 +106,9 @@ test('choice provenance binds the saved index, label and value to the displayed 
   const reader = await mock({ getSession: id => ({ ...summary(id), messages }) });
   for (const optionOrder of [undefined, { A: 2, B: 1 }]) {
     messages = [call('quiz', args), result('quiz', { ...details, optionOrder })];
-    assert.deepEqual((await reader.getMessage('a', 'submission')).selections, answers);
+    const submission = await reader.getMessage('a', 'submission');
+    assert.deepEqual(submission.selections, answers);
+    assert.deepEqual(submission.taskContext, { kind: 'choice', multiSelect: true, options: answers });
   }
   for (const [label, input, response] of [
     ['missing display snapshot', args, { ...details, options: undefined }],
@@ -138,7 +143,7 @@ test('question projection handles native tool aliases, legacy notes, free text a
     ['ask_user_question', 'ask', { other: 'Other response' }],
   ]) {
     const submission = result(tool, { ...baseAnswer, kind, ...fields });
-    const pose = call(tool, { question: 'Why?', ...(kind === 'explain' ? { correctAnswer: 'Because' } : {}),
+    const pose = call(tool, { question: 'Why?', ...(kind === 'explain' ? { correctAnswer: 'Because', details: ' Use the diagram description. ' } : {}),
       ...(kind === 'quiz' ? { options: [{ label: 'A' }, { label: 'B' }], correctAnswer: 'A', explanation: 'Because' } : {}) });
     const reader = await mock({ getSession: id => ({ ...summary(id), messages: [pose, submission] }) });
     const { note, ...channels } = fields;
@@ -146,9 +151,32 @@ test('question projection handles native tool aliases, legacy notes, free text a
       id: submission.id, timestamp: submission.timestamp, kind: 'question-answer', author: 'learner',
       question: occurrence(tool), prompt: 'Why?', purpose: kind === 'ask' ? 'unspecified' : 'knowledge-check',
       answeredAt: updatedAt, selections: [], dontKnow: false, ...channels,
+      ...(kind === 'explain' ? { taskContext: { kind: 'free-text', details: ' Use the diagram description. ' } } : {}),
       ...(note ? { thinking: note } : {}),
     }, tool);
   }
+});
+
+test('a typed choice response is retained even when its task cannot be reconstructed for review', async () => {
+  const options = [{ index: 1, label: 'A' }, { index: 2, label: 'B' }];
+  const args = { question: 'Why?', options: [{ label: 'B' }, { label: 'A' }], details: 'Use the passage above.' };
+  const details = { ...baseAnswer, kind: 'quiz', other: 'Neither option', options, optionOrder: { A: 2, B: 1 } };
+  let pose = call('quiz', args);
+  let submission = result('quiz', details);
+  const reader = await mock({ getSession: id => ({ ...summary(id), messages: [pose, submission] }) });
+  assert.deepEqual((await reader.getMessage('a', 'submission')).taskContext, {
+    kind: 'choice', details: args.details, multiSelect: false,
+    options: options.map(option => ({ ...option, value: option.label })),
+  });
+  for (const change of [{ options: undefined }, { optionOrder: { A: 1, B: 2 } }]) {
+    submission = result('quiz', { ...details, ...change });
+    const message = await reader.getMessage('a', 'submission');
+    assert.equal(message.other, details.other);
+    assert.equal(message.taskContext, undefined);
+  }
+  submission = result('quiz', details);
+  pose = call('quiz', { ...args, details: ['not a saved details string'] });
+  assert.equal((await reader.getMessage('a', 'submission')).taskContext, undefined);
 });
 
 test('unbound, interrupted, malformed or ambiguous tool results are not learner responses', async () => {
@@ -189,6 +217,7 @@ test('practice markers project raw thinking only with an earlier acknowledged na
   const expected = m => ({
     id: m.id, kind: 'practice-thinking', author: 'learner', timestamp: m.timestamp,
     text: m.details.text, prompt: 'Solve this.', problem: occurrence('problem'), acknowledgementId: ack.id,
+    taskContext: { kind: 'practice', mode: 'recall' },
   });
   assert.deepEqual((await reader.getSession('a')).messages, [expected(first), expected(second)]);
   assert.deepEqual(await reader.getMessage('a', first.id), expected(first));

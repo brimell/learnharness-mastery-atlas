@@ -4,10 +4,13 @@ const { reviewNativeEvidenceProposal, resolveReviewedTaskScope } = require('../d
 
 const occurrence = { messageId: 'pose', toolCallId: 'call', toolName: 'question', contentIndex: 1 };
 const task = { prompt: 'Why does the ice melt?', occurrence };
+const context = { kind: 'choice', multiSelect: false, details: 'Ice is placed in warm air.', options: [
+  { index: 1, label: 'Pressure', value: 'pressure' }, { index: 2, label: 'Heat transfer', value: 'heat' },
+] };
 const response = {
   id: 'answer', timestamp: 100, kind: 'question-answer', author: 'learner', question: occurrence,
   purpose: 'knowledge-check', prompt: task.prompt, answeredAt: '2026-01-02T00:00:00.000Z', dontKnow: false,
-  selections: [{ index: 2, label: 'Heat transfer', value: 'heat' }],
+  selections: [context.options[1]], taskContext: context,
   text: 'Ice takes in\nenergy.', other: 'from warmer air', thinking: 'unsubmitted inference',
 };
 const source = { sessionId: 'session', messageId: response.id, originalTimestamp: response.timestamp };
@@ -16,7 +19,7 @@ const item = { id: criterion.rubricItemId, dimension: 'conceptual', criterion: '
   essential: true, acceptableEvidence: ['Energy enters from warmer surroundings'], insufficientEvidence: [], applicableContexts: [] };
 const rubric = { id: criterion.rubricId, entityId: criterion.entityId, version: criterion.rubricVersion, entityVersion: 1,
   status: 'active', origin: 'user', createdAt: 50, items: [item] };
-const approval = { reviewId: 'task-review', sessionId: source.sessionId, task, criteria: [criterion] };
+const approval = { reviewId: 'task-review', sessionId: source.sessionId, task: { ...task, context }, criteria: [criterion] };
 const session = (messages = [response], id = source.sessionId) => ({ id, updatedAt: 200, messages });
 const resolve = (review = approval, rubrics = [rubric], messages = [response]) =>
   resolveReviewedTaskScope(session(messages), source.messageId, review, rubrics);
@@ -84,9 +87,10 @@ test('allows only exact quotes in one learner channel and indices actually selec
 test('practice working is quoted only from working, never as a question selection or acknowledgement', () => {
   const problem = { ...occurrence, toolName: 'problem' };
   const practiceTask = { ...task, occurrence: problem };
+  const practiceContext = { kind: 'practice', mode: 'recall' };
   const working = { id: response.id, timestamp: response.timestamp, kind: 'practice-thinking', author: 'learner',
-    problem, prompt: task.prompt, acknowledgementId: 'ack', text: response.text };
-  const practiceScope = resolve({ ...approval, task: practiceTask }, [rubric], [working]).scope;
+    problem, prompt: task.prompt, acknowledgementId: 'ack', text: response.text, taskContext: practiceContext };
+  const practiceScope = resolve({ ...approval, task: { ...practiceTask, context: practiceContext } }, [rubric], [working]).scope;
   assert.ok(practiceScope);
   const check = citations => review({ ...withTarget({ citations }), task: practiceTask }, practiceScope, [working]);
   assert.equal(check([{ ...quote, channel: 'working' }]).decision, 'provenance-checked');
@@ -115,23 +119,43 @@ test('resolves only explicit task approval against the exact active rubric and c
   assert.equal(result.decision, 'reviewed');
   assert.deepEqual(result.scope.criteria, [{ ...criterion, dimension: 'conceptual' }]);
   submitted.task.occurrence.contentIndex = 5;
+  submitted.task.context.options[0].label = 'Edited after review';
   catalog[0].items[0].dimension = 'transfer';
   assert.equal(result.scope.task.occurrence.contentIndex, occurrence.contentIndex);
   assert.equal(review(proposal, result.scope).targets[0].dimension, 'conceptual');
-  for (const value of [result.scope, result.scope.task, result.scope.task.occurrence, result.scope.criteria, result.scope.criteria[0]]) {
+  assert.deepEqual(result.scope.task.context, context);
+  for (const value of [result.scope, result.scope.task, result.scope.task.occurrence, result.scope.criteria, result.scope.criteria[0],
+    result.scope.task.context, result.scope.task.context.options, result.scope.task.context.options[0]]) {
     assert.ok(Object.isFrozen(value));
   }
 });
 
 test('scope resolution defers for missing or mismatched approvals and ineligible submissions', () => {
   for (const input of [null, proposal, { ...approval, reviewId: ' ' }, { ...approval, sessionId: 'other' },
-    { ...approval, task: { ...task, prompt: 'Different prompt' } },
-    ...Object.keys(occurrence).map(key => ({ ...approval, task: { ...task, occurrence: { ...occurrence, [key]: 'other' } } }))]) {
+    { ...approval, task: { ...approval.task, prompt: 'Different prompt' } },
+    ...Object.keys(occurrence).map(key => ({ ...approval, task: { ...approval.task, occurrence: { ...occurrence, [key]: 'other' } } }))]) {
     assert.deepEqual(resolve(input), defer('unreviewed-task'));
   }
   for (const messages of [[], [response, response], [{ ...response, dontKnow: true }], [{ ...response, timestamp: -1 }]]) {
     assert.deepEqual(resolve(approval, [rubric], messages), defer('ineligible-source'));
   }
+});
+
+test('task approval and issued scope both defer when saved context changes without a prompt or occurrence change', () => {
+  for (const taskContext of [
+    { ...context, details: 'Ice is placed in cold air.' }, { ...context, multiSelect: true },
+    { ...context, options: [{ ...context.options[0], label: 'Changed distractor' }, context.options[1]] },
+    { ...context, options: [...context.options].reverse() }, { ...context, kind: 'free-text' },
+  ]) {
+    const messages = [{ ...response, taskContext }];
+    assert.deepEqual(resolve(approval, [rubric], messages), defer('unreviewed-task'));
+    assert.deepEqual(review(proposal, scope, messages), defer('unreviewed-task'));
+  }
+  assert.deepEqual(resolve({ ...approval, task }), defer('unreviewed-task'));
+  const noContext = [{ ...response, taskContext: undefined }];
+  assert.deepEqual(resolve(approval, [rubric], noContext), defer('missing-task-context'));
+  assert.deepEqual(review(proposal, scope, noContext), defer('unreviewed-task'));
+  assert.ok(!JSON.stringify(review(proposal)).includes(context.details));
 });
 
 test('scope resolution is all-or-nothing for invalid, unavailable or ambiguous criteria', () => {
@@ -145,4 +169,15 @@ test('scope resolution is all-or-nothing for invalid, unavailable or ambiguous c
   }
   assert.deepEqual(resolve({ ...approval, criteria: [criterion, { ...criterion, rubricItemId: 'missing' }] }), defer('unresolved-criterion'));
   assert.equal(resolve(approval, [rubric, { ...rubric, version: 1, status: 'superseded' }]).decision, 'reviewed');
+});
+
+test('catalog membership alone does not approve a sibling rubric item', () => {
+  const sibling = { ...item, id: 'transfer', dimension: 'transfer' };
+  const catalog = [{ ...rubric, items: [item, sibling] }];
+  const siblingCriterion = { ...criterion, rubricItemId: sibling.id };
+  const input = { ...proposal, targets: [target, { ...target, ...siblingCriterion }] };
+  assert.deepEqual(review(input, resolve(approval, catalog).scope), reject('unelicited-criterion'));
+  const both = resolve({ ...approval, criteria: [criterion, siblingCriterion] }, catalog);
+  assert.equal(both.decision, 'reviewed');
+  assert.deepEqual(review(input, both.scope).targets.map(value => value.dimension), ['conceptual', 'transfer']);
 });

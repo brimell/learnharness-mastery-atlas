@@ -1,6 +1,6 @@
 import type { EvidenceOutcome } from "../../domain/evidence";
 import type { HostSession } from "../../host/adapter";
-import { matchesSource, matchesTask, nativeResponse, record, type ResponseCandidate } from "./response-binding";
+import { matchesReviewContext, matchesSource, matchesTask, nativeResponse, record, type ResponseCandidate } from "./response-binding";
 import { criterionKey, criterionReference, isResolvedTaskScope, type ElicitedCriterion, type ReviewedTaskScope } from "./task-scope";
 
 export type { ReviewedTaskScope } from "./task-scope";
@@ -51,7 +51,8 @@ export function reviewNativeEvidenceProposal(
 ): NativeProposalReview {
   const candidate = nativeResponse(session, messageId);
   if (!candidate) return { decision: "deferred", reason: "ineligible-source" };
-  if (!isResolvedTaskScope(scope) || scope.sessionId !== session.id || !matchesTask(scope.task, candidate.task)) {
+  if (!isResolvedTaskScope(scope) || scope.sessionId !== session.id || !matchesTask(scope.task, candidate.task) ||
+      !candidate.taskContext || !matchesReviewContext(scope.task.context, candidate.taskContext)) {
     return { decision: "deferred", reason: "unreviewed-task" };
   }
   const proposal = record(input);

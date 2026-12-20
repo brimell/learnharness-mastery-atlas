@@ -1,7 +1,7 @@
 import type { Rubric } from "../../domain/entities";
 import type { KnowledgeDimension } from "../../domain/mastery";
-import type { HostSession } from "../../host/adapter";
-import { matchesTask, nativeResponse, record, type ResponseCandidate } from "./response-binding";
+import type { HostSession, HostTaskContext } from "../../host/adapter";
+import { matchesReviewContext, matchesTask, nativeResponse, record, type ResponseCandidate } from "./response-binding";
 
 interface CriterionReference { entityId: string; rubricId: string; rubricVersion: number; rubricItemId: string }
 export interface ElicitedCriterion extends CriterionReference { dimension: KnowledgeDimension }
@@ -9,12 +9,14 @@ export interface ElicitedCriterion extends CriterionReference { dimension: Knowl
 export interface ReviewedTaskScope {
   readonly reviewId: string;
   readonly sessionId: string;
-  readonly task: Readonly<{ prompt: string; occurrence: Readonly<ResponseCandidate["task"]["occurrence"]> }>;
+  readonly task: Readonly<{
+    prompt: string; occurrence: Readonly<ResponseCandidate["task"]["occurrence"]>; context: HostTaskContext;
+  }>;
   readonly criteria: readonly Readonly<ElicitedCriterion>[];
 }
 
 export type TaskScopeReview =
-  | { decision: "deferred"; reason: "ineligible-source" | "unreviewed-task" | "invalid-criteria" | "unresolved-criterion" }
+  | { decision: "deferred"; reason: "ineligible-source" | "missing-task-context" | "unreviewed-task" | "invalid-criteria" | "unresolved-criterion" }
   | { decision: "reviewed"; scope: ReviewedTaskScope };
 
 const producedScopes = new WeakSet<ReviewedTaskScope>();
@@ -44,8 +46,11 @@ export function resolveReviewedTaskScope(
 ): TaskScopeReview {
   const candidate = nativeResponse(session, messageId);
   if (!candidate) return { decision: "deferred", reason: "ineligible-source" };
+  const context = candidate.taskContext;
+  if (!context) return { decision: "deferred", reason: "missing-task-context" };
   const review = record(approval);
-  if (!nonblank(review?.reviewId) || review.sessionId !== session.id || !matchesTask(review.task, candidate.task)) {
+  if (!nonblank(review?.reviewId) || review.sessionId !== session.id || !matchesTask(review.task, candidate.task) ||
+      !matchesReviewContext(record(review.task)?.context, context)) {
     return { decision: "deferred", reason: "unreviewed-task" };
   }
   if (!Array.isArray(review.criteria) || !review.criteria.length) return { decision: "deferred", reason: "invalid-criteria" };
@@ -70,7 +75,12 @@ export function resolveReviewedTaskScope(
     criteria.push(Object.freeze({ ...reference, dimension: item.dimension }));
   }
 
-  const task = Object.freeze({ prompt: candidate.task.prompt, occurrence: Object.freeze({ ...candidate.task.occurrence }) });
+  const snapshot = context.kind === "choice"
+    ? Object.freeze({ ...context, options: Object.freeze(context.options.map(option => Object.freeze({ ...option }))) })
+    : Object.freeze({ ...context });
+  const task = Object.freeze({
+    prompt: candidate.task.prompt, occurrence: Object.freeze({ ...candidate.task.occurrence }), context: snapshot,
+  });
   const scope = Object.freeze({ reviewId: review.reviewId, sessionId: session.id, task, criteria: Object.freeze(criteria) });
   producedScopes.add(scope);
   return { decision: "reviewed", scope };

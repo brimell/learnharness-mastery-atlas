@@ -2,7 +2,7 @@ import type { PluginBackendContext } from "index";
 import type { PRACTICE_PROBLEM_TOOL } from "src/core/native-messages";
 import type { QUESTION_TOOLS } from "src/core/pending";
 import type { QuestionAnswerData } from "src/core/question-core";
-import type { HostMessage, HostSelectedOption, HostToolOccurrence, SessionReader, SessionSummary } from "../src/host/adapter";
+import type { HostMessage, HostPracticeContext, HostQuestionContext, HostSelectedOption, HostToolOccurrence, SessionReader, SessionSummary } from "../src/host/adapter";
 
 type SessionContext = Pick<PluginBackendContext, "learning" | "signal">;
 
@@ -91,6 +91,21 @@ function displayedOptions(args: Record<string, unknown>, kind: QuestionAnswerDat
   return displayed;
 }
 
+function questionContext(
+  args: Record<string, unknown>, kind: QuestionAnswerData["kind"], options: HostSelectedOption[] | undefined,
+): HostQuestionContext | undefined {
+  const { details, multiSelect } = args;
+  if (details !== undefined && typeof details !== "string") return;
+  const material = details === undefined ? {} : { details };
+  if (kind === "explain") return { kind: "free-text", ...material };
+  if (kind !== "quiz" || !options?.length || (multiSelect !== undefined && typeof multiSelect !== "boolean")) return;
+  return { kind: "choice", multiSelect: multiSelect === true, options, ...material };
+}
+
+function practiceContext(mode: unknown): HostPracticeContext | undefined {
+  if (mode === "recall" || mode === "discrimination" || mode === "composition") return { kind: "practice", mode };
+}
+
 function questionAnswer(message: NativeMessage, occurrence: HostToolOccurrence, args: Record<string, unknown> | undefined): QuestionMessage | undefined {
   const tool = occurrence.toolName;
   if (!Object.hasOwn(questionKinds, tool) || message.isError !== false || message.lhQuestionOccurrence !== undefined) return;
@@ -105,16 +120,16 @@ function questionAnswer(message: NativeMessage, occurrence: HostToolOccurrence, 
 
   const selections: HostSelectedOption[] = [];
   const indices = new Set<number>();
-  const options = data.answers.length ? displayedOptions(args, kind, data.options, data.optionOrder) : [];
-  if (!options || (data.answers.length > 1 && args.multiSelect !== true)) return;
+  const options = displayedOptions(args, kind, data.options, data.optionOrder);
+  if ((data.answers.length > 0 && !options) || (data.answers.length > 1 && args.multiSelect !== true)) return;
   for (const raw of data.answers) {
     const item = object(raw);
     if (!item || typeof item.index !== "number" || !Number.isSafeInteger(item.index) || item.index < 1 || indices.has(item.index) ||
         !nonBlank(item.label) || !nonBlank(item.value)) return;
-    const displayed = options[item.index - 1];
+    const displayed = options?.[item.index - 1];
     if (!displayed || displayed.label !== item.label || displayed.value !== item.value) return;
     indices.add(item.index);
-    selections.push(displayed);
+    selections.push({ ...displayed });
   }
   const fields = { text: data.text, other: data.other, thinking: data.thinking ?? data.note, readingThinking: data.readingThinking };
   const text: Pick<QuestionMessage, keyof typeof fields> = {};
@@ -124,10 +139,11 @@ function questionAnswer(message: NativeMessage, occurrence: HostToolOccurrence, 
     if (nonBlank(value)) text[key] = value;
   }
   if (!data.dontKnow && !selections.length && !Object.keys(text).length) return;
+  const context = questionContext(args, kind, options);
   return {
     id: message.id, timestamp: message.timestamp, kind: "question-answer", author: "learner",
     question: occurrence, prompt, purpose: kind === "ask" ? "unspecified" : "knowledge-check",
-    answeredAt: data.answeredAt, dontKnow: data.dontKnow, selections, ...text,
+    answeredAt: data.answeredAt, dontKnow: data.dontKnow, selections, ...text, ...(context && { taskContext: context }),
   };
 }
 
@@ -175,14 +191,16 @@ function projectMessages(record: NativeSession, signal: AbortSignal): HostMessag
       if (!details || !isId(details.problemCallId) || !nonBlank(details.text)) continue;
       const call = calls.get(details.problemCallId);
       const resultPosition = results.get(details.problemCallId);
-      const prompt = object(call?.args)?.statement;
+      const args = object(call?.args);
+      const prompt = args?.statement;
       if (!call?.settled || call.occurrence.toolName !== problemTool || !nonBlank(prompt) ||
           typeof resultPosition !== "number" || resultPosition <= call.position || resultPosition >= position) continue;
       const ack = record.messages[resultPosition];
       if (ack?.role !== "toolResult" || ack.toolName !== problemTool || ack.isError !== false || ack.details !== null) continue;
+      const context = practiceContext(args?.mode);
       projected = {
         id: message.id, kind: "practice-thinking", author: "learner", timestamp: message.timestamp,
-        text: details.text, prompt, problem: call.occurrence, acknowledgementId: ack.id,
+        text: details.text, prompt, problem: call.occurrence, acknowledgementId: ack.id, ...(context && { taskContext: context }),
       };
     }
     if (projected) {

@@ -4,7 +4,7 @@
 - [x] Establish domain entity/rubric contracts and deterministic mastery projection prototype.
 - [x] Add deterministic evidence-source validation and host-independent graph reconciliation prototypes with focused tests.
 - [x] Build a read-only graph browser preview against the LearnHarness 0.9.2 authoring SDK (API v1, SDK 1.0.0).
-- [x] Verify the packaged ZIP (not development-mode code) installs, appears disabled, activates, browses graph propositions, deactivates, restarts, and updates in a disposable LearnHarness 0.9.2 profile.
+- [ ] Verify the exact packaged ZIP (not development-mode code) installs, appears disabled, activates, browses graph propositions, deactivates, restarts, and updates in a disposable macOS VM with LearnHarness 0.9.2.
 - [x] Add an injected-filesystem, atomic JSON entity-store prototype with schema-version validation, backup recovery, and focused tests.
 - [x] Commit complete graph scans as one atomic entity batch; reject incomplete scans without changing persisted entities.
 - [ ] Extend persistence to all required records, ordered migrations, transactions, deletion/export, and host-backed filesystem verification; verify code-only updates preserve plugin data and configuration.
@@ -16,12 +16,14 @@
 - [ ] Verify native answer and practice records against real saved desktop sessions.
 - [x] Add an assistance-review provenance gate for native response candidates; require an exact preceding tutor quote and never infer independence from missing context.
 - [x] Check native evidence proposals against separately reviewed, task-bound rubric criteria and exact saved learner citations; return provenance-checked proposals, not evidence.
-- [ ] Produce reviewed criterion scopes for tasks, verify the meaning of cited responses and assistance, establish conditions for independent performance, and resolve ambiguous source types.
+- [x] Resolve separately authorized task approvals into immutable, occurrence-bound criterion scopes against an explicit active rubric catalog; defer for absent or unresolved approvals.
+- [x] Project saved native task context for review and require matching task details, verified display choices, or practice mode as applicable; defer when context cannot be reconstructed.
+- [ ] Provide a trusted review workflow and durable approval records; verify the meaning of cited responses and assistance, establish conditions for independent performance, and resolve ambiguous source types.
 - [x] Add a single-owner durable job-store prototype with schema migration, idempotent enqueue, atomic claims/checkpoints, cancellation, retry scheduling, and expired-lease recovery.
 - [ ] Wire session reads into assessment jobs after context checks and job persistence are in place.
 - [ ] Implement bounded scheduling and incremental reconciliation where the host supports it.
 - [ ] Build rubric generation, source validation, evidence persistence, and projection rebuild vertical slice.
-- [ ] NEXT: Implement idempotent historical backfill with dry-run, checkpoints, cancellation and recovery (select individual concepts to backfill).
+- [ ] Implement idempotent historical backfill with dry-run, checkpoints, cancellation and recovery (select individual concepts to backfill).
 - [ ] Add tutor tools and useful UI.
 - [ ] Add diagnosis, relationship assessment, retention scheduling and recommendation ranking.
 - [ ] Add methodology research, evaluation corpus, privacy and operational documentation.
