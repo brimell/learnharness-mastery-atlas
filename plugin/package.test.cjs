@@ -764,3 +764,96 @@ test("old checks survive restart and fail closed on linked or damaged archive ge
   await writeFile(archive, "partial");
   await assert.rejects(report(), /damaged/);
 });
+
+test("plugin submissions require matching physical questions and open practice problems", async (t) => {
+  const dir = await scratch(t);
+  const session = savedResponse();
+  const [pose, result] = session.messages;
+  const app = startBackend(dir, () => ({ propositions: [proposition] }), {
+    getSession: () => session,
+  });
+  t.after(() => app.stop());
+  const call = async (name, i = {}) =>
+    (
+      await app
+        .tools("session")
+        .find((tool) => tool.name === "mastery_" + name)
+        .execute("x", i)
+    ).details;
+  const common = { pluginId: "fixture", typeId: "test", contractVersion: 1 };
+  const occurrence = {
+    messageId: "pose",
+    contentIndex: 0,
+    toolCallId: "call",
+    toolName: "custom_question",
+  };
+  const block = pose.content[0];
+  block.name = result.toolName = occurrence.toolName;
+  block.arguments = { question: "Why?", payload: {} };
+  pose.lhQuestions = {
+    0: {
+      ...common,
+      protocolVersion: 2,
+      questionId: "q",
+      occurrence,
+      input: block.arguments,
+    },
+  };
+  result.details = {
+    ...common,
+    kind: "plugin-question",
+    questionId: "q",
+    answeredAt: createdAt,
+    answer: { field: "original response" },
+    grading: { result: { feedback: "generated" } },
+  };
+  assert.deepEqual(await call("list_sources"), []);
+  result.lhQuestionOccurrence = occurrence;
+  assert.equal((await call("list_sources")).length, 1);
+  const assess = (observed) =>
+    call("assess_answer", {
+      nodeId: "n_1",
+      rubric: ["Describe", "Apply"],
+      skills: [{ skill: "Describe", shown: true, observed }],
+      hints: false,
+      revealed: false,
+    });
+  await assert.rejects(assess("generated"));
+  await assert.rejects(assess("field"));
+  await assess("original");
+  session.kind = "practice";
+  delete pose.lhQuestions;
+  delete result.lhQuestionOccurrence;
+  block.name = result.toolName = "custom_problem";
+  block.arguments = { statement: "Task", modelSolution: "secret", payload: {} };
+  result.details = {
+    pluginProblem: {
+      ...common,
+      protocolVersion: 1,
+      problemId: "p",
+      input: block.arguments,
+    },
+  };
+  session.messages.push({
+    role: "custom",
+    customType: "plugin-problem-submission",
+    id: "work",
+    timestamp: result.timestamp + 1,
+    details: {
+      ...common,
+      kind: "plugin-problem-submission",
+      problemId: "p",
+      submittedAt: createdAt,
+      submission: "working",
+      thinking: "",
+    },
+  });
+  assert.equal((await call("list_sources"))[0].sourceMessageId, "work");
+  session.messages.splice(2, 0, {
+    id: "close",
+    role: "custom",
+    customType: "problem-dismissed",
+    details: { problemCallId: "call" },
+  });
+  assert.deepEqual(await call("list_sources"), []);
+});

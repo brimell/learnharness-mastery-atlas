@@ -161,7 +161,7 @@ export function projectMessages(record: NativeSession, signal: AbortSignal): Hos
         const block = object(raw);
         if (block?.type !== "toolCall" || !isId(block.id)) continue;
         calls.set(block.id, calls.has(block.id) || !isId(block.name) ? null : {
-          position, settled: message.stopReason === "toolUse", args: block.arguments,
+          position, settled: message.stopReason === "toolUse" && message.lhQuestions?.[contentIndex] === undefined, args: block.arguments,
           occurrence: { messageId: message.id, toolCallId: block.id, toolName: block.name, contentIndex },
         });
       }
@@ -197,6 +197,9 @@ export function projectMessages(record: NativeSession, signal: AbortSignal): Hos
           typeof resultPosition !== "number" || resultPosition <= call.position || resultPosition >= position) continue;
       const ack = record.messages[resultPosition];
       if (ack?.role !== "toolResult" || ack.toolName !== problemTool || ack.isError !== false || ack.details !== null) continue;
+      if (record.messages.slice(resultPosition + 1, position).some(m =>
+        (m.role === "custom" && m.customType === "problem-dismissed" && object(m.details)?.problemCallId === details.problemCallId) ||
+        (m.role === "toolResult" && m.toolName === "conclude" && m.isError === false))) continue;
       const context = practiceContext(args?.mode);
       projected = {
         id: message.id, kind: "practice-thinking", author: "learner", timestamp: message.timestamp,

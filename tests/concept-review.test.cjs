@@ -81,3 +81,18 @@ test("advanced evidence needs a direct verified parent and a current link", () =
   s.calibrate("b", facets, [], "user");
   assert.equal(s.profile("a", s.data.checks).level, "unassessed");
 });
+
+test("a verified selection is not an authored quote", () => {
+  const s = make();
+  s.calibrate("a", facets, [], "user");
+  const answer = { ...a, quotes: [], selections: [2] };
+  const submit = (citation) =>
+    s.assess("a", answer, {
+      ...input,
+      skills: [{ skill: "Describe", shown: true, ...citation }],
+    });
+  assert.throws(() => submit({ observed: "choice label" }));
+  assert.throws(() => submit({ selectionIndex: 1 }));
+  submit({ selectionIndex: 2 });
+  assert.equal(s.data.checks.length, 1);
+});

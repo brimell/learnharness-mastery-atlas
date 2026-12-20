@@ -1,3 +1,4 @@
+import { pluginSubmission } from "./submission-sources";
 import { draftBatch } from "./concept-drafts";
 import { createHash } from "node:crypto";
 import type { PluginBackendContext } from "index";
@@ -27,26 +28,37 @@ function answers(ctx: PluginBackendContext, sessionId: string) {
   for (const [position, m] of chat.messages.entries()) {
     const message = projected.get(m.id),
       previous = chat.messages[position - 1];
-    if (!message || message.author !== "learner" || m.timestamp > Date.now())
+    if (
+      !Number.isSafeInteger(m.timestamp) ||
+      m.timestamp < 0 ||
+      m.timestamp > Date.now()
+    )
       continue;
-    const c = native.get(m.id);
     const base = {
       sessionId,
       messageId: m.id,
       timestamp: m.timestamp,
       position,
     };
+    if (!message) {
+      const submission = pluginSubmission(chat, position, digest);
+      if (submission) results.push({ ...base, ...submission });
+      continue;
+    }
+    if (message.author !== "learner") continue;
+    const c = native.get(m.id);
     if (c) {
       const incorrect =
         m.role === "toolResult" && record(m.details)?.correct === false;
       const quotes = c.quoteSources.map((q) => q.text);
-      if (c.kind === "question-answer")
-        quotes.push(...c.selections.map((s) => s.label));
+
       results.push({
         ...base,
         sourceHash: digest([c, incorrect]),
         incorrect,
         quotes,
+        selections:
+          c.kind === "question-answer" ? c.selections.map((s) => s.index) : [],
         prompt: c.task.prompt,
         taskFingerprint: digest(c.task.prompt),
         contextFingerprint: digest(c.taskContext),
@@ -91,6 +103,7 @@ const schema = (
 ) => ({ type: "object", additionalProperties: false, properties, required });
 const rubric = list({ ...text, maxLength: 120 }, 2, 6),
   prerequisites = list(text, 0, 8);
+const selectionIndex = { type: "integer", minimum: 1 };
 const observed = { ...text, maxLength: 2000 };
 const fields = {
   nodeId: text,
@@ -132,7 +145,7 @@ const tools = [
   ],
   [
     "mastery_assess_answer",
-    "Assess only elicited skills with verbatim learner quotes. Omit sourceMessageId only for the latest eligible response",
+    "Assess only elicited skills with verbatim learner quotes (observed) or a verified selectionIndex. Omit sourceMessageId only for the latest eligible response",
     schema(
       {
         ...fields,
@@ -140,10 +153,9 @@ const tools = [
         prerequisites,
         fromNode: text,
         skills: list(
-          schema({ skill: text, shown: bool, observed }, [
+          schema({ skill: text, shown: bool, observed, selectionIndex }, [
             "skill",
             "shown",
-            "observed",
           ]),
           1,
           6,
@@ -161,6 +173,7 @@ const tools = [
         facet: text,
         correct: bool,
         observed,
+        selectionIndex,
         selfReport: bool,
         prerequisiteOf: text,
       },
@@ -169,7 +182,6 @@ const tools = [
         "sourceMessageId",
         "facet",
         "correct",
-        "observed",
         "selfReport",
         "hints",
         "revealed",
@@ -255,6 +267,7 @@ export function registerConcepts(
             candidates.set(a.messageId, {
               sourceMessageId: a.messageId,
               prompt: a.prompt.slice(0, 800),
+              selectionIndices: a.selections ?? [],
               answer: a.quotes.join("\n").slice(0, 1200),
               incorrect: a.incorrect,
             });
@@ -327,7 +340,12 @@ export function registerConcepts(
         action === "mastery_record_evidence"
           ? {
               skills: [
-                { skill: i.facet, shown: i.correct, observed: i.observed },
+                {
+                  skill: i.facet,
+                  shown: i.correct,
+                  observed: i.observed,
+                  selectionIndex: i.selectionIndex,
+                },
               ],
               hints: i.hints,
               revealed: i.revealed,

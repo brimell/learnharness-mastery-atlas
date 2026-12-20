@@ -29,6 +29,7 @@ export interface Answer {
   taskFingerprint: string;
   contextFingerprint: string;
   quotes: string[];
+  selections?: number[];
   incorrect: boolean;
 }
 interface Check extends Observation {
@@ -278,8 +279,11 @@ export class ConceptReview {
           !seen.has(s.skill) &&
           typeof s.shown === "boolean" &&
           !(s.shown && a.incorrect) &&
-          text(quote, 2000) &&
-          a.quotes.some((q) => q.includes(quote)),
+          (s.selectionIndex === undefined
+            ? text(quote, 2000) && a.quotes.some((q) => q.includes(quote))
+            : quote === undefined &&
+              typeof s.selectionIndex === "number" &&
+              a.selections?.includes(s.selectionIndex)),
       );
       seen.add(s.skill);
       const key = this.digest([
@@ -296,7 +300,9 @@ export class ConceptReview {
         sessionId: a.sessionId,
         messageId: a.messageId,
         sourceHash: a.sourceHash,
-        citationHash: this.digest(quote),
+        citationHash: this.digest(
+          quote ?? { selectionIndex: s.selectionIndex },
+        ),
         timestamp: a.timestamp,
         taskFingerprint: a.taskFingerprint,
         contextFingerprint: a.contextFingerprint,
