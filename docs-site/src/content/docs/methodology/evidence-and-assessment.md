@@ -6,4 +6,4 @@ title: Evidence interpretation and assessment
 
 The design distinguishes demonstrated, partial and not-demonstrated outcomes from uncertainty and assistance. Assisted performance must not be credited as independent performance. Contradictory evidence and original timestamps should be preserved. A model’s inability to find evidence does not establish a deficiency.
 
-No transcript extraction, rubric generation, evidence persistence or assessment pipeline is available in the current preview.
+The experimental UI extracts native candidates on demand, accepts manual rubric criteria and checks citation provenance. It does not generate rubrics automatically, persist evidence or assess learners.

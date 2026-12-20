@@ -5,11 +5,11 @@ description: Current behavior and manual desktop smoke-test procedure.
 
 # Graph browser preview
 
-Mastery Atlas appears in the LearnHarness sidebar. Its **Browse ideas → Inspect an idea** flow takes inspiration from [Anki Bridge](https://github.com/Singh-Mehtab/learnharness-anki-bridge): pick from real graph content first, then inspect the source in context. Search matches names, statements and aliases. Results are paginated; **Refresh ideas** rereads the graph on demand.
+Mastery Atlas appears in the LearnHarness sidebar. Its **Browse concepts → Inspect a concept** flow takes inspiration from [Anki Bridge](https://github.com/Singh-Mehtab/learnharness-anki-bridge): pick from real graph content first, then inspect the source in context. Search matches names, statements and aliases. Results are paginated; **Refresh concepts** rereads the graph on demand.
 
 The plugin reconciles the current propositions on backend activation, when the view opens, and on refresh. Concurrent requests in one activation share a sync. The browser queries active nodes after the batch succeeds; a failed refresh leaves the last loaded results visible if the view already had results. The SDK supplies a whole graph projection, not a paged change feed. A failed startup scan is retried when the view opens or is refreshed.
 
-The entity index stores stable host IDs, names, statements, aliases, creation times, and Atlas version/archive metadata in `entities.json` under the plugin-owned data directory, with `entities.json.bak` as a recovery copy after subsequent writes. Missing propositions are archived, not deleted, and reappearing IDs retain their identity. A changed statement increments the entity version; alias changes keep the version. With no host update timestamp, edits use the time Atlas observed them. No topic or prerequisite links are inferred. The plugin does not store graph provenance, read session transcripts, call models, or mutate the host graph. Assessment and retention are not available in this view.
+The entity index stores stable host IDs, names, statements, aliases, creation times, and Atlas version/archive metadata in `entities.json` under the plugin-owned data directory, with `entities.json.bak` as a recovery copy after subsequent writes. Missing propositions are archived, not deleted, and reappearing IDs retain their identity. A changed statement increments the entity version; alias changes keep the version. With no host update timestamp, edits use the time Atlas observed them. No topic or prerequisite links are inferred. The Concepts screen does not store graph provenance, read session transcripts, call models, or mutate the host graph. Assessment and retention are not available in this view.
 
 ## Build and check
 

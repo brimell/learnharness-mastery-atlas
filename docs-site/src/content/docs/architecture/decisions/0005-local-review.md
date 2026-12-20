@@ -1,0 +1,8 @@
+---
+title: 'ADR 0005: Local review and on-demand discovery'
+---
+
+- **Status:** Experimental desktop integration of ADRs 0003 and 0004. The user acts as local reviewer; the plugin does not authenticate an expert, establish independence or certify educational validity.
+- **Boundary:** Only an explicit scope confirmation creates a one-item user rubric. One approval per saved candidate and concept version; revoke before replacing. The backend re-reads the saved candidate and compares a SHA-256 digest of the projected response, task, source and context. It reconstructs transient scopes, never accepting serialized scopes or client-supplied session contents. Digests are change detectors, not signatures. Proposal checks and single-observation projections are transient, not evidence.
+- **Storage:** Plugin-owned `reviews.json` v1 contains identifiers, concept version, candidate digest, creation time and reviewer-authored criterion, dimension and example. Replace via a private temporary file and rename. No response or tutor text is copied automatically. Invalid snapshots fail closed. No cross-process writers or automatic recovery of lost approvals. Revoke explicitly removes a row, not completed discovery checkpoints.
+- **Lifecycle:** One activation owns the entity/job store. Serialize operations except cancellation, which uses the store's fenced transactions. Retain only the latest preview in memory, addressed by a random token. Pin jobs to a digest of the approval set and relevant graph versions. Any change requires a fresh preview; obsolete jobs cannot use replacement reviews. The two snapshots are not a joint evidence transaction. Run one job per explicit request; no timer, network, model or activation-time session reads.

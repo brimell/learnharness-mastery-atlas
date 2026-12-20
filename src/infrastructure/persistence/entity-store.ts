@@ -191,6 +191,11 @@ export class AtomicJsonEntityStore implements EntityStore, JobStore {
     });
   }
 
+  listDiscoveryJobs(): BackgroundJob[] {
+    this.ensureOpen();
+    return [...this.state.jobs.values()].filter(job => job.type === "historical_discovery").map(job => structuredClone(job));
+  }
+
   async getJob(id: string): Promise<BackgroundJob | null> {
     this.ensureOpen();
     const job = this.state.jobs.get(id);

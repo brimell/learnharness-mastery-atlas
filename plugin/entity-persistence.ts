@@ -1,12 +1,22 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { AtomicJsonEntityStore, type EntityStore } from "../src/infrastructure/persistence/entity-store";
+import { AtomicJsonEntityStore } from "../src/infrastructure/persistence/entity-store";
 
-export function openEntityStore(directory: string, signal: AbortSignal): Promise<EntityStore> {
+export function openEntityStore(
+  directory: string,
+  signal: AbortSignal,
+): Promise<AtomicJsonEntityStore> {
   const path = join(directory, "entities.json");
   const tempPath = `${path}.${randomUUID()}.tmp`;
-  return AtomicJsonEntityStore.open({
+  return AtomicJsonEntityStore.open(files(directory, signal), path, tempPath);
+}
+
+function files(
+  directory: string,
+  signal: AbortSignal,
+): import("../src/infrastructure/persistence/entity-store").AtomicJsonFileSystem {
+  return {
     async readFile(path) {
       try {
         return await readFile(path, { encoding: "utf8", signal });
@@ -19,12 +29,51 @@ export function openEntityStore(directory: string, signal: AbortSignal): Promise
       signal.throwIfAborted();
       await mkdir(directory, { recursive: true });
       signal.throwIfAborted();
-      await writeFile(path, contents, { encoding: "utf8", flag: "wx", mode: 0o600, signal });
+      await writeFile(path, contents, {
+        encoding: "utf8",
+        flag: "wx",
+        mode: 0o600,
+        signal,
+      });
     },
     async rename(from, to) {
       signal.throwIfAborted();
       await rename(from, to);
     },
-    async remove(path) { await rm(path, { force: true }); },
-  }, path, tempPath);
+    async remove(path) {
+      await rm(path, { force: true });
+    },
+  };
+}
+
+import {
+  validApproval,
+  type Approval,
+} from "../src/application/assessment/local-review";
+export function reviewFile(directory: string, signal: AbortSignal) {
+  const fs = files(directory, signal);
+  const path = join(directory, "reviews.json");
+  return {
+    async load(): Promise<Approval[]> {
+      const text = await fs.readFile(path);
+      if (text === null) return [];
+      const data = JSON.parse(text);
+      if (
+        data?.schemaVersion !== 1 ||
+        !Array.isArray(data.rows) ||
+        !data.rows.every(validApproval)
+      )
+        throw Error("Invalid review snapshot");
+      return data.rows;
+    },
+    async save(rows: Approval[]) {
+      const tmp = path + "." + randomUUID() + ".tmp";
+      try {
+        await fs.writeFile(tmp, JSON.stringify({ schemaVersion: 1, rows }));
+        await fs.rename(tmp, path);
+      } finally {
+        await fs.remove(tmp);
+      }
+    },
+  };
 }

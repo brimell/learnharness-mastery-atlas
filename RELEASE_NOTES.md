@@ -3,6 +3,7 @@
 ## Functionality
 
 - Read-only graph proposition browser with a LearnHarness sidebar action.
+- Experimental saved-task review, citation and projection previews, session-grouped discovery and manually run jobs.
 - Experimental, host-independent domain prototypes for evidence-source validation, graph reconciliation, mastery projection, and atomic JSON entity persistence. These prototypes are not integrated into an end-to-end assessment workflow and must not be presented as completed learner assessment functionality.
 
 ## Compatibility and installation
@@ -18,4 +19,4 @@
 
 ## Privacy
 
-The current graph-browser feature makes no model calls, does not read transcripts, and does not send data over the network. Plugins are trusted local code and are not sandboxed. Future model, transcript, or network features require separate disclosure and review.
+History and review read saved sessions on demand. The plugin stores local graph snapshots, job checkpoints, identifiers, fingerprints and reviewer-supplied rubric fields, not transcripts or checked proposals. It makes no model calls or network requests. Plugins are trusted local code and are not sandboxed.
