@@ -17,7 +17,8 @@ test("packaged frontend contributes a sidebar action that opens its registered v
   const { activate } = await import(
     `data:text/javascript;base64,${Buffer.from(js).toString("base64")}`
   );
-  const views = [],
+  const settings = [],
+    views = [],
     actions = [],
     placements = [],
     opened = [];
@@ -27,12 +28,14 @@ test("packaged frontend contributes a sidebar action that opens its registered v
   };
   const cleanups = [];
   activate({
+    registerSettings: register(settings),
     registerView: register(views),
     registerAction: register(actions),
     placeAction: register(placements),
     cleanup: (dispose) => cleanups.push(dispose),
     app: { openView: (id) => opened.push(id) },
   });
+  assert.equal(settings.length, 1);
   assert.equal(placements[0].location, "sidebar");
   assert.equal(placements[0].actionId, actions[0].id);
   assert.match(actions[0].icon, /^<svg\b/);
@@ -275,6 +278,13 @@ test("packaged history binds approvals, fences stale previews and recovers queue
     sessionId: session.id,
     concept: idea.id,
   };
+  assert.equal(preview.humanReview, false);
+  await assert.rejects(call({ ...base, action: "tasks" }));
+  await assert.rejects(
+    call({ action: "set-review-mode", humanReview: "false" }),
+  );
+  await call({ action: "set-review-mode", humanReview: true });
+  await assert.rejects(call({ ...base, action: "automatic" }));
   const { candidates, version } = await call({ ...base, action: "tasks" });
   const review = {
     ...base,
@@ -332,6 +342,7 @@ test("packaged history binds approvals, fences stale previews and recovers queue
     sessionId: session.id,
   });
   await second.history({ action: "enqueue", token: pending.token });
+  assert.equal(await second.history({ action: "review-mode" }), true);
   const [saved] = await second.history({ action: "reviews" });
   assert.equal(saved.level, "partial");
   assert.equal(

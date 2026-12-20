@@ -20,7 +20,7 @@ import {
 import { stableEntityId } from "../src/domain/entities";
 import type { AtomicJsonEntityStore } from "../src/infrastructure/persistence/entity-store";
 import { createSessionReader } from "./session-adapter";
-import { reviewFile } from "./entity-persistence";
+import { reviewFile, reviewSettings } from "./entity-persistence";
 
 const digest = (x: unknown) =>
   createHash("sha256").update(JSON.stringify(x)).digest("hex");
@@ -35,6 +35,7 @@ export function history(
 ) {
   const { signal } = ctx;
   const reader = createSessionReader(ctx);
+  const settings = reviewSettings(ctx.dataDirectory, signal);
   const file = reviewFile(ctx.dataDirectory, signal);
   async function state() {
     const rows = await file.load();
@@ -72,6 +73,8 @@ export function history(
     signal.throwIfAborted();
     const i = record(input);
     if (!i) throw Error("Expected a history operation");
+    if (i.action === "review-mode") return settings.load();
+    if (i.action === "set-review-mode") return settings.save(i.humanReview);
     if (i.action === "sessions") {
       const list = [];
       for await (const item of reader.listSessions({ includeTitle: true })) list.push(item);
@@ -106,7 +109,7 @@ export function history(
               signal,
             );
       plan = { token: randomUUID(), revision, page };
-      return { token: plan.token, page };
+      return { token: plan.token, page, humanReview: await settings.load() };
     }
     if (i.action === "enqueue") {
       if (!plan || plan.token !== i.token || revision !== plan.revision)
@@ -141,6 +144,8 @@ export function history(
     }
     if (!["automatic", "tasks", "approve", "check", "assess"].includes(String(i.action)))
       throw Error("Unknown history operation");
+    if ((await settings.load()) !== (i.action !== "automatic"))
+      throw Error("Review mode changed; preview again");
     const seen = plan?.page.sessions.find((s) => s.sessionId === i.sessionId);
     if (!seen || seen.result.outcome !== "scanned" || i.token !== plan?.token)
       throw Error("Preview session first");

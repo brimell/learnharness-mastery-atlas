@@ -9,6 +9,8 @@ const { execFileSync } = require("node:child_process");
 async function smoke(activate) {
   try {
     let view,
+      settings,
+      humanReview = false,
       approved = false,
       queued = false,
       batch = "idle",
@@ -27,6 +29,9 @@ async function smoke(activate) {
     };
     const ctx = {
       cleanup() {},
+      registerSettings(mount) {
+        settings = mount;
+      },
       registerView(v) {
         view = v;
       },
@@ -36,13 +41,27 @@ async function smoke(activate) {
       async call(name, i) {
         if (name === "list-ideas") return [idea];
         if (name !== "history") throw Error();
+        if (i.action === "review-mode") return humanReview;
+        if (i.action === "set-review-mode")
+          return (humanReview = i.humanReview);
+        if (
+          i.action === "automatic" &&
+          i.sessionId === "s" &&
+          i.concept === "x"
+        )
+          return { saved: 1, failed: 0, skipped: 0, next: null };
         if (i.action === "sessions")
           return [{ id: "s", title: "Lesson", updatedAt: 1 }];
         if (i.action === "preview") {
           if (i.sessionId === "s" && !i.concept)
-            return { token: "token", page: { sessions: [session] } };
+            return {
+              humanReview,
+              token: "token",
+              page: { sessions: [session] },
+            };
           if (i.concept === "x" && !i.sessionId)
             return {
+              humanReview,
               token: "token",
               page: { conceptId: "node:x", sessions: [session] },
             };
@@ -147,14 +166,30 @@ async function smoke(activate) {
       throw Error("Narrow layout overflow");
     panel.style.width = "";
 
+    if (document.body.innerText.includes("Review tasks"))
+      throw Error("Manual review exposed");
+    await click("Run automatic review");
+    if (!document.body.innerText.includes("1 saved"))
+      throw Error("No automatic review");
+    const closeSettings = settings(document.body, new AbortController().signal);
+    await tick();
+    document.querySelector("input[type=checkbox]").click();
+    await tick();
+    closeSettings();
+    await click("Change selection");
+    await click(action);
     await click("Review tasks");
     document.querySelector(".atlas-results summary").click();
-    for (const field of document.querySelectorAll(".atlas-results details input")) {
+    for (const field of document.querySelectorAll(
+      ".atlas-results details input",
+    )) {
       field.value = "Example";
       field.checked = true;
     }
     await click("Hide tasks");
-    if (document.querySelector(".atlas-results summary").getClientRects().length)
+    if (
+      document.querySelector(".atlas-results summary").getClientRects().length
+    )
       throw Error("Tasks still visible");
     await click("Review tasks");
     await click("Approve scope");
