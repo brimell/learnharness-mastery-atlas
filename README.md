@@ -1,6 +1,6 @@
 # Mastery Atlas
 
-Mastery Atlas is a **LearnHarness plugin** for reviewing past learning. Choose a **Concept** or **Session**, then click **Backfill mastery from selection**. Review a saved task and confirm a cited outcome to save a local criterion assessment. No automatic grading or model calls. See the [workflow guide](docs-site/src/content/docs/user-guide/retrospective-assessment.md).
+Mastery Atlas is a **LearnHarness plugin** for reviewing past learning. Select one or more **Concepts** or **Sessions**, then click **Backfill mastery from selection**. Review a saved task and confirm a cited outcome to save a local criterion assessment. No automatic grading or model calls. See the [workflow guide](docs-site/src/content/docs/user-guide/retrospective-assessment.md).
 
 **Read the [Mastery Atlas documentation](https://brimell.github.io/learnharness-mastery-atlas/)** for setup, methodology, architecture and project status.
 
