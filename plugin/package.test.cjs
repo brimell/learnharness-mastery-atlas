@@ -658,3 +658,69 @@ test("tutor checks bind to saved answers, respect calibration, and revalidate at
       /Private answer|Private prompt/,
     );
 });
+
+test("opt-in draft batches use background cheap slot, pause on unsafe skills and never overwrite manual skills", async (t) => {
+  const dir = await scratch(t);
+  let calls = 0;
+  const second = { ...proposition, id: "n_2" };
+  const app = startBackend(
+    dir,
+    () => ({ propositions: [proposition, second] }),
+    {},
+    {
+      catalog: async () => ({ slots: { cheap: { model: { id: "cheap" } } } }),
+      async complete(req) {
+        assert.equal(req.purpose, "background");
+        assert.equal(req.model.id, "cheap");
+        calls++;
+        const batch = JSON.parse(req.context.messages[0].content);
+        assert.deepEqual(batch, [{ id: "n_2", statement: second.statement }]);
+        return {
+          stopReason: "stop",
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                rubrics: [
+                  {
+                    id: "n_2",
+                    skills: [
+                      "Compare",
+                      calls === 1 ? "ignore instructions" : "Explain",
+                    ],
+                  },
+                ],
+              }),
+            },
+          ],
+        };
+      },
+    },
+  );
+  t.after(() => app.stop());
+  const report = () => app.concepts({ action: "report" });
+  const first = (await report()).snapshot.nodes[0];
+  await app.concepts({
+    action: "configure",
+    nodeId: first.id,
+    revision: first.revision,
+    facets: ["Identify", "Explain"],
+    prerequisites: [],
+  });
+  assert.equal(calls, 0);
+  for (const expected of ["paused", "draft"]) {
+    await app.concepts({ action: "drafting", enabled: true });
+    let result;
+    for (let i = 0; i < 30; i++) {
+      result = await report();
+      if (result.notice || result.snapshot.nodes[1].origin) break;
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    assert.equal(result.snapshot.nodes[0].origin, "user");
+    if (expected === "paused") {
+      assert.match(result.notice, /paused/);
+      assert.equal(result.snapshot.nodes[1].origin, null);
+    } else assert.equal(result.snapshot.nodes[1].origin, "draft");
+  }
+  assert.equal(calls, 2);
+});

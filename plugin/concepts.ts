@@ -1,3 +1,4 @@
+import { draftBatch } from "./concept-drafts";
 import { createHash } from "node:crypto";
 import type { PluginBackendContext } from "index";
 import {
@@ -391,6 +392,7 @@ export function registerConcepts(
       };
     });
     if (changed) await files.save(data);
+    if (changed && chatId) schedule(false);
     if (chatId)
       return {
         nodes: nodes.map((n) => ({
@@ -408,10 +410,76 @@ export function registerConcepts(
     await files.snapshot(snapshot);
     return { snapshot, drafting: data.drafting, notice };
   }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let drafting: AbortController | undefined;
+  let worker: Promise<void> | undefined;
+  let paused = false;
+  function schedule(draft: boolean) {
+    if (ctx.signal.aborted) return;
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      void serialize(() => run("report", {})).catch(() => {
+        notice = "Snapshot refresh failed. Open Mastery to retry.";
+      });
+      if (draft) start();
+    }, 1000);
+  }
+  function start() {
+    if (worker || paused || ctx.signal.aborted) return worker;
+    drafting = new AbortController();
+    const signal = AbortSignal.any([drafting.signal, ctx.signal]);
+    worker = (async () => {
+      try {
+        for (let batch = 0; batch < 5; batch++) {
+          if (!(await draftBatch(ctx, signal, digest, serialize))) break;
+          schedule(false);
+        }
+      } catch {
+        if (!signal.aborted) {
+          paused = true;
+          notice =
+            "Drafting paused. Check the cheap model, background permission and response format, then retry.";
+        }
+      } finally {
+        worker = undefined;
+        drafting = undefined;
+      }
+    })();
+    return worker;
+  }
+  if (ctx.events) {
+    ctx.cleanup(
+      ctx.events.on((event) => {
+        if (
+          [
+            "turn-settled",
+            "jobs-changed",
+            "sources-changed",
+            "chats-changed",
+          ].includes(event.type)
+        )
+          schedule(true);
+      }),
+    );
+    void start();
+  }
+  ctx.cleanup(async () => {
+    clearTimeout(timer);
+    drafting?.abort();
+    await worker;
+  });
   ctx.cleanup(
-    ctx.handle("concepts", (input) =>
-      serialize(() => run(String(record(input)?.action), input)),
-    ),
+    ctx.handle("concepts", async (input) => {
+      const i = record(input),
+        action = String(i?.action);
+      if (action === "drafting" && i?.enabled === false) drafting?.abort();
+      const result = await serialize(() => run(action, input));
+      if (action === "drafting" && i?.enabled === true) {
+        paused = false;
+        void start();
+      }
+      return result;
+    }),
   );
   if (ctx.registerTools) {
     ctx.cleanup(
