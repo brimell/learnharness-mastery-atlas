@@ -64,8 +64,8 @@ async function fixture() {
       ]) };
     },
   };
-  const create = (jobStore = store, reader = host, reviewReader = reviews) =>
-    new HistoricalDiscovery(reader, jobStore, reviewReader, jobStore, clock);
+  const create = (jobStore = store, reader = host, reviewReader = reviews, random = () => 0.5) =>
+    new HistoricalDiscovery(reader, jobStore, reviewReader, jobStore, clock, random);
   return { files, store, open, clock, tick: ms => { now += ms; }, host, reviews, sessions, reads, create, discovery: create() };
 }
 
@@ -158,6 +158,23 @@ test('edited or missing sessions and changed concepts are not substituted; redis
   assert.equal((await discovery.runNext()).discoveryResult.outcome, 'scanned');
 });
 
+test('persists jittered retry deadlines and resumes only when due after restart', async () => {
+  for (const [sample, delay] of [[0, 500], [0.5, 750], [0.9999, 1000]]) {
+    const { discovery, create, store, open, host, clock, tick } = await fixture();
+    const [job] = await discovery.enqueue(await discovery.preview({ ...request, limit: 1 }));
+    const failing = create(store, { ...host, async getSession() { throw new Error(); } }, undefined, () => sample);
+    assert.equal((await failing.runNext()).availableAt, clock() + delay);
+    const restarted = create(await open());
+    tick(delay - 1);
+    assert.equal(await restarted.runNext(), null);
+    tick(1);
+    const completed = await restarted.runNext();
+    assert.equal(completed.id, job.id);
+    assert.equal(completed.status, 'completed');
+    assert.equal(completed.attemptCount, 2);
+  }
+});
+
 test('caps sessions and retries read failures only to the configured limit', async () => {
   const { sessions, store, host, discovery, create, tick } = await fixture();
   const [job] = await discovery.enqueue(await discovery.preview({ ...request, limit: 1 }));
@@ -169,7 +186,11 @@ test('caps sessions and retries read failures only to the configured limit', asy
     assert.equal(current.lastError, 'discovery');
     assert.equal(current.status, attempt === 3 ? 'failed' : 'retry_wait');
     assert.equal(await failing.runNext(), null);
-    tick(attempt * 1000);
+    if (attempt < 3) {
+      const delay = 750 * 2 ** (attempt - 1);
+      assert.equal(current.availableAt - current.updatedAt, delay);
+      tick(delay);
+    }
   }
   sessions.get('a').messages = Array.from({ length: 2001 }, (_, i) => response(String(i)));
   const preview = await discovery.preview({ ...request, limit: 1 });

@@ -1538,7 +1538,9 @@ Implement a local durable job queue.
 
 **Implemented prototype:** a single-owner JSON store deduplicates enqueue requests by key, claims due jobs by priority and schedule, and checkpoints progress under a renewable lease. Claiming also recovers expired leases within the attempt budget. Cancellation and lease expiry prevent further updates from the stale attempt. Payloads are limited to small scalar metadata, and failures use fixed categories rather than free-form errors.
 
-**Still planned:** active workers and cooperative aborts, priority fairness, backoff policy, pause/resume controls, execution history, resource budgets, and atomic evidence/session/job commits. The current store does not coordinate multiple writers or guarantee exactly-once execution.
+Historical discovery schedules at most two retries for unclassified scan errors. The delay is sampled from the upper half of an exponentially increasing window (500–1,000 ms, then 1,000–2,000 ms; ceiling capped at 30 seconds). The due time survives restart. A retry still requires a manual run; no timer starts.
+
+**Still planned:** active workers and cooperative aborts, priority fairness, retry policies beyond historical discovery, pause/resume controls, execution history, resource budgets, and atomic evidence/session/job commits. The current store does not coordinate multiple writers or guarantee exactly-once execution.
 
 ```typescript
 type JobStatus =
