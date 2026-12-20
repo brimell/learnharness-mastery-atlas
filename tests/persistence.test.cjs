@@ -286,14 +286,14 @@ test('discovery claims only its type and atomically checkpoints a validated resu
   ] });
   fs.files.set(path, v2);
   const store = await AtomicJsonEntityStore.open(fs, path, undefined, clock);
-  await store.enqueueJob(job('discover', { type: 'historical_discovery' }));
+  await store.enqueueJob(job('discover', { type: 'historical_discovery', payload: { sessionId: 's', updatedAt: 10, reviewRevision: 'r' } }));
   assert.equal(fs.files.get(`${path}.bak`), v2);
   const claim = await store.claimJob(10, 'historical_discovery');
   assert.equal(claim.job.id, 'discover');
   assert.equal((await store.getJob('other')).status, 'pending');
   await assert.rejects(store.completeJob(claim.lease), /requires a result/);
   await assert.rejects(store.completeHistoricalDiscovery(claim.lease, { outcome: 'session_missing', text: 'sensitive' }), /Invalid/);
-  const result = { outcome: 'scanned', matched: 1, notSelected: 2, deferred: 3, excluded: 4 };
+  const result = { outcome: 'scanned', concepts: {}, reviewed: 1, deferred: 3, excluded: 4 };
   fs.failRenameTo = path;
   await assert.rejects(store.completeHistoricalDiscovery(claim.lease, result), /rename failed/);
   assert.equal((await store.getJob('discover')).discoveryResult, undefined);

@@ -26,6 +26,10 @@ interface Change<T> {
 }
 
 const SCHEMA_VERSION = 3;
+
+function isDiscoveryTarget(payload: JobRequest["payload"]): boolean {
+  return typeof payload.sessionId === "string" && payload.sessionId.length > 0 && isCount(payload.updatedAt);
+}
 const ENTITY_ID_PATTERN = /^[^\u0000-\u001f]{1,512}$/u;
 
 function validateEntity(value: unknown): value is AssessableEntity {
@@ -241,11 +245,18 @@ export class AtomicJsonEntityStore implements EntityStore, JobStore {
   }
 
   async completeHistoricalDiscovery(lease: JobLease, result: HistoricalDiscoveryResult): Promise<boolean> {
-    const snapshot = structuredClone(result);
-    if (!isDiscoveryResult(snapshot)) throw new Error("Invalid historical discovery result");
-    return this.updateLeasedJob(lease, (job, now) => {
+    return this.completeHistoricalDiscoveryBatch(lease, [result]);
+  }
+
+  async completeHistoricalDiscoveryBatch(lease: JobLease, results: readonly HistoricalDiscoveryResult[]): Promise<boolean> {
+    const snapshot = structuredClone(results);
+    if (!snapshot.length || !snapshot.every(isDiscoveryResult)) throw new Error("Invalid historical discovery result");
+    return this.updateLeasedJob(lease, job => {
       if (job.type !== "historical_discovery") throw new Error("Invalid historical discovery lease");
-      return { ...releaseLease(job, "completed", now), progress: { processed: 1 }, discoveryResult: snapshot };
+      if (!isDiscoveryTarget(job.payload) || snapshot.length !== 1) throw new Error("Expected one session checkpoint per discovery job");
+      const result = snapshot[0];
+      if (result === undefined) throw new Error("Missing discovery result");
+      return { ...releaseLease(job, "completed", this.now()), progress: { processed: 1 }, discoveryResult: result };
     });
   }
 

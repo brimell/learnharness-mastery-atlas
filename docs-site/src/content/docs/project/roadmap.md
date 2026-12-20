@@ -10,7 +10,7 @@ This status reflects the repository’s [`ROADMAP.md`](https://github.com/brimel
 
 ### Historical discovery and backfill
 
-- [x] Implement experimental concept-selective historical discovery. It screens a bounded page of saved sessions for one active concept using separately supplied review approvals. Per-session jobs are deduplicated, cancellable, and recoverable; checkpoints contain counts only.
+- [x] Implement experimental concept-selective historical discovery. It screens a bounded page of saved sessions for one active concept using separately supplied review approvals. Sessions group reviewed concepts; callers can select a concept or the whole session. Deduplicated session jobs are cancellable and recoverable; checkpoints contain counts only.
 - [ ] Implement historical evidence backfill. Discovery does not assess responses, produce evidence, or update mastery.
 
 The graph browser is the only end-user preview feature. Historical discovery is not wired into activation or the UI.

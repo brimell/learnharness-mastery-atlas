@@ -23,7 +23,7 @@ export interface JobProgress {
 }
 
 export type HistoricalDiscoveryResult =
-  | { outcome: "scanned"; matched: number; notSelected: number; deferred: number; excluded: number }
+  | { outcome: "scanned"; concepts: Readonly<Record<string, { conceptVersion: number; matched: number; deferred: number }>>; reviewed: number; deferred: number; excluded: number }
   | { outcome: "session_missing" | "session_changed" | "concept_changed" | "session_too_large" };
 
 export interface BackgroundJob extends JobRequest {
@@ -55,6 +55,7 @@ export interface JobStore {
   checkpointJob(lease: JobLease, progress: JobProgress, leaseMs: number): Promise<boolean>;
   completeJob(lease: JobLease): Promise<boolean>;
   completeHistoricalDiscovery(lease: JobLease, result: HistoricalDiscoveryResult): Promise<boolean>;
+  completeHistoricalDiscoveryBatch(lease: JobLease, results: readonly HistoricalDiscoveryResult[]): Promise<boolean>;
   failJob(lease: JobLease, error: JobFailure, retryAt?: number): Promise<boolean>;
   cancelJob(id: string): Promise<boolean>;
 }

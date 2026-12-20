@@ -69,20 +69,20 @@ async function fixture() {
   return { files, store, open, clock, tick: ms => { now += ms; }, host, reviews, sessions, reads, create, discovery: create() };
 }
 
-const counts = { outcome: 'scanned', matched: 1, notSelected: 1, deferred: 3, excluded: 1 };
+const counts = { outcome: 'scanned', concepts: { selected: { conceptVersion: 1, matched: 1, deferred: 1 }, elsewhere: { conceptVersion: 1, matched: 1, deferred: 0 } }, reviewed: 3, deferred: 2, excluded: 1 };
 
 test('dry run is read-only, paged, bounded, and matches by reviewed criterion, not title or wording', async () => {
   const { files, reads, discovery } = await fixture();
   const before = files.get('data.json');
   const page = await discovery.preview({ ...request, limit: 1, toTimestamp: 200 });
-  assert.deepEqual(page.sessions, [{ sessionId: 'a', updatedAt: 100, result: counts }]);
+  assert.deepEqual(page.sessions, [{ sessionId: 'a', updatedAt: 100, result: { outcome: 'scanned', concepts: { selected: counts.concepts.selected }, reviewed: 2, deferred: 2, excluded: 1 } }]);
   assert.deepEqual(reads, ['a']);
   assert.equal(page.nextCursor, 'a');
   const next = await discovery.preview({ ...request, limit: 1, toTimestamp: 200, cursor: page.nextCursor });
   assert.equal(next.nextCursor, undefined);
   assert.deepEqual(next.sessions.map(s => s.sessionId), ['b']);
   const other = await discovery.preview({ ...request, conceptId: 'elsewhere', limit: 1 });
-  assert.equal(other.sessions[0].result.matched, 1);
+  assert.equal(other.sessions[0].result.outcome, 'scanned');
   for (const conceptId of ['missing', 'archived']) await assert.rejects(discovery.preview({ ...request, conceptId }), /active concept/);
   await assert.rejects(discovery.preview({ ...request, limit: 21 }), /Invalid/);
   await assert.rejects(discovery.enqueue({ ...page }), /Preview/);
@@ -105,7 +105,8 @@ test('repeat discovery is idempotent per concept, saved timestamp and review rev
   assert.deepEqual(await restarted.enqueue(await restarted.preview({ ...request, limit: 1 })), [finished]);
   const [revision] = await restarted.enqueue(await restarted.preview({ ...request, reviewRevision: 'r2', limit: 1 }));
   const [otherConcept] = await restarted.enqueue(await restarted.preview({ ...request, conceptId: 'elsewhere', limit: 1 }));
-  assert.equal(new Set([finished.id, revision.id, otherConcept.id]).size, 3);
+  assert.equal(revision.id === finished.id, false);
+  assert.equal(otherConcept.id, finished.id);
 });
 
 test('cancellation fences a blocked scan and interruption resumes after restart without replaying completed jobs', async () => {
@@ -154,7 +155,7 @@ test('edited or missing sessions and changed concepts are not substituted; redis
   assert.notEqual(changed.id, jobs[0].id);
   await store.putEntity(concept('selected', { version: 2 }));
   await assert.rejects(discovery.enqueue(preview), /concept changed/);
-  assert.deepEqual((await discovery.runNext()).discoveryResult, { outcome: 'concept_changed' });
+  assert.equal((await discovery.runNext()).discoveryResult.outcome, 'scanned');
 });
 
 test('caps sessions and retries read failures only to the configured limit', async () => {
@@ -174,4 +175,49 @@ test('caps sessions and retries read failures only to the configured limit', asy
   const preview = await discovery.preview({ ...request, limit: 1 });
   assert.deepEqual(preview.sessions[0].result, { outcome: 'session_too_large' });
   assert.deepEqual(await discovery.enqueue(preview), []);
+});
+
+test('groups reviewed concepts under their sessions and selects one concept or the whole session', async () => {
+  const { discovery, store, sessions, reviews } = await fixture();
+  const matched = sessions.get('a').messages[0];
+  const multi = response('multi');
+  multi.question.messageId = 'pose-multi';
+  sessions.set('a', { ...sessions.get('a'), messages: [matched, multi] });
+  const selectedRubric = rubric('selected');
+  const otherRubric = rubric('elsewhere');
+  const both = {
+    reviewId: 'both', sessionId: 'a', task: { prompt: multi.prompt, context: multi.taskContext, occurrence: multi.question },
+    criteria: [
+      { entityId: 'selected', rubricId: selectedRubric.id, rubricVersion: 1, rubricItemId: 'criterion' },
+      { entityId: 'elsewhere', rubricId: otherRubric.id, rubricVersion: 1, rubricItemId: 'criterion' },
+    ],
+  };
+  reviews.read = async id => ({
+    activeRubrics: [selectedRubric, otherRubric],
+    approvalsByMessageId: id === 'a' ? new Map([[matched.id, approval('a', matched, selectedRubric)], [multi.id, both]]) : new Map(),
+  });
+  const preview = await discovery.previewSessions({ reviewRevision: 'r-group', limit: 1 });
+  assert.equal(preview.sessions[0].sessionId, 'a');
+  assert.deepEqual(preview.sessions[0].concepts.map(({ conceptId, matched: count }) => [conceptId, count]), [
+    ['elsewhere', 1], ['selected', 2],
+  ]);
+  assert.deepEqual(preview.sessions[0].result, { outcome: 'scanned', reviewed: 2, deferred: 0, excluded: 0 });
+
+  const selected = await discovery.enqueueSelection(preview, [{ sessionId: 'a', conceptId: 'selected' }]);
+  assert.equal(selected.length, 1);
+  assert.equal(selected[0].payload.sessionId, 'a');
+  assert.equal(selected[0].payload.conceptId, undefined);
+  const all = await discovery.enqueueSelection(preview, [{ sessionId: 'a' }]);
+  assert.equal(all.length, 1);
+  assert.equal(all[0].payload.sessionId, 'a');
+  const mixed = await discovery.enqueueSelection(preview, [
+    { sessionId: 'a' }, { sessionId: 'a', conceptId: 'selected' },
+  ]);
+  assert.equal(mixed.length, 1);
+  await assert.rejects(discovery.enqueueSelection({ ...preview }, [{ sessionId: 'a' }]), /Preview/);
+  await assert.rejects(discovery.enqueueSelection(preview, [{ sessionId: 'a', conceptId: 'not-in-session' }]), /reviewed concept/);
+  await assert.rejects(discovery.enqueueSelection(preview, [{ sessionId: 'b' }]), /previewed session/);
+  assert.equal((await store.getJob(selected[0].id)).status, 'pending');
+  const completed = await discovery.runNext();
+  assert.deepEqual(Object.keys(completed.discoveryResult.concepts).sort(), ['elsewhere', 'selected']);
 });

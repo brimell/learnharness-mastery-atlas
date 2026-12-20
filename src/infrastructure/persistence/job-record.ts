@@ -42,11 +42,15 @@ export function isJobFailure(value: unknown): value is JobFailure {
 
 export function isDiscoveryResult(value: unknown): value is HistoricalDiscoveryResult {
   if (!isObject(value)) return false;
-  const { outcome, matched, notSelected, deferred, excluded } = value;
-  return outcome === "scanned"
-    ? Object.keys(value).length === 5 && [matched, notSelected, deferred, excluded].every(isCount)
-    : Object.keys(value).length === 1 && (outcome === "session_missing" || outcome === "session_changed" ||
-      outcome === "concept_changed" || outcome === "session_too_large");
+  if (value.outcome === "scanned") {
+    const { concepts, reviewed, deferred, excluded } = value;
+    if (Object.keys(value).length !== 5 || !isCount(reviewed) || !isCount(deferred) || !isCount(excluded) || !isObject(concepts)) return false;
+    return Object.entries(concepts).every(([id, item]) => isIdentifier(id) && isObject(item) &&
+      Object.keys(item).length === 3 && isCount(item.conceptVersion) && item.conceptVersion > 0 &&
+      isCount(item.matched) && isCount(item.deferred));
+  }
+  return Object.keys(value).length === 1 && (value.outcome === "session_missing" || value.outcome === "session_changed" ||
+    value.outcome === "session_too_large");
 }
 
 export function isJobRecord(value: unknown): value is BackgroundJob {
