@@ -1,5 +1,5 @@
 import type { AssessableEntity, Rubric } from "../../domain/entities";
-import { UnsupportedHostOperationError, type SessionReader, type SessionSummary } from "../../host/adapter";
+import { UnsupportedHostOperationError, type HostSession, type SessionReader, type SessionSummary } from "../../host/adapter";
 import { classifyAssessmentSource } from "../assessment/source-eligibility";
 import { resolveReviewedTaskScope } from "../assessment/task-scope";
 import type { BackgroundJob, HistoricalDiscoveryResult, JobRequest, JobStore } from "../jobs";
@@ -50,7 +50,7 @@ export interface HistoricalSessionSelection {
 
 export interface HistoricalReviewReader {
   /** Trusted review integration only. Never use model-proposed targets as approvals. */
-  read(sessionId: string, reviewRevision: string, signal?: AbortSignal): Promise<{
+  read(sessionId: string, reviewRevision: string, signal?: AbortSignal, session?: HostSession): Promise<{
     approvalsByMessageId: ReadonlyMap<string, unknown>;
     activeRubrics: readonly Rubric[];
   }>;
@@ -322,7 +322,7 @@ export class HistoricalDiscovery {
     if (!session) return { outcome: "session_missing" };
     if (session.id !== target.sessionId || session.updatedAt !== target.updatedAt) return { outcome: "session_changed" };
     if (session.messages.length > maxMessages) return { outcome: "session_too_large" };
-    const review = await this.reviews.read(session.id, target.reviewRevision, signal);
+    const review = await this.reviews.read(session.id, target.reviewRevision, signal, session);
     signal?.throwIfAborted();
     const rubricKey = (entityId: string, rubricId: string, version: number) => JSON.stringify([entityId, rubricId, version]);
     const versions = new Map(review.activeRubrics.filter(rubric => rubric.status === "active" && isVersion(rubric.entityVersion))
