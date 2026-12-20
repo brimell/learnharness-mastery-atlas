@@ -16,7 +16,7 @@ Mastery Atlas is a **LearnHarness plugin** for reviewing past learning. Select o
 - Plugin API: v1
 - Build and type target: LearnHarness 0.9.2, public plugin SDK 1.0.0
 - Minimum LearnHarness version in the manifest: 0.9.2
-- The current frontend provides a sidebar action and Concepts, Sessions, Reviews and Jobs screens. Set `CHROME_BIN` to the Chrome executable to include the browser smoke test in `node --test plugin/*.test.cjs`.
+- The current frontend provides a sidebar action and Concepts, Sessions, Mastery, Reviews and Jobs screens. Set `CHROME_BIN` to the Chrome executable to include the browser smoke test in `node --test plugin/*.test.cjs`.
 - Desktop activation, lifecycle behavior, and packaged install/update have **not** been verified in a disposable LearnHarness profile.
 
 See [ROADMAP.md](ROADMAP.md) for project status and the [host integration matrix](https://brimell.github.io/learnharness-mastery-atlas/development/host-integration/) for the capability boundary.
@@ -44,6 +44,10 @@ Git only commits files that are tracked and staged. Before finishing a change, i
 
 The ignore rules intentionally exclude local secrets/configuration such as `.env.local`, dependencies, caches, and build/release output. Do not force-add those files. Add durable source, tests, documentation, and referenced assets; if a needed file is ignored, first determine whether it is safe and appropriate to track, then adjust the ignore rule narrowly.
 
+## Concept mastery
+
+Open **Mastery** for Bloom’s cognitive processes, relational practice suggestions, concept folders, review reminders, skill evidence, user calibration and Markdown/JSON exports. [How concept checks work](docs-site/src/content/docs/user-guide/mastery-profiles.md). Disable the original LearnHarness Mastery plugin before enabling Atlas: both contribute the same tutor tool names. No data is imported from that plugin.
+
 ## Installation and configuration
 
 A future manual package install uses `<plugins-directory>/learnharness-mastery-atlas/dist/`; extract the contents of the release ZIP into that `dist/` directory. Refresh the plugin list and enable it. New Community plugins are expected to be disabled by default. When updating, replace only `dist/`; preserve the sibling `data/` directory and existing configuration. Restart LearnHarness to load changed code. Do not install or enable a release until it has been tested in a disposable profile.
@@ -52,7 +56,7 @@ Configure the cheap model in LearnHarness. To review locally without model calls
 
 ## Privacy and permissions
 
-LearnHarness plugins are trusted local code. Backfill, task review and discovery jobs read saved sessions on demand, not at startup. Running automatic review sends the selected concept, task context and learner response to the configured provider and may incur charges (up to five requests per run). The optional **Also assess approved tasks** checkbox also sends the approved criterion, dimension and example for tasks without outcomes. Plugin-owned JSON stores graph data, job metadata/counts and local approvals (source identifiers, fingerprints, reviewer-written criteria and examples). Do not paste private responses into rubric fields. Validated outcomes, assistance, original response times and citation fingerprints are stored locally in `reviews.json` v2. Generated criteria and examples may contain sensitive text. Back up the data directory before upgrading; older versions cannot read v2.
+LearnHarness plugins are trusted local code. Tutor checks can return saved answer excerpts to the current session model. The optional background checklist generator sends graph statements to the cheap model (up to five batches of twelve per run; charges may apply). Concept records, identifiers, rubric history and a snapshot are stored locally. See [privacy](docs-site/src/content/docs/security/privacy.md). Backfill, task review and discovery jobs read saved sessions on demand, not at startup. Running automatic review sends the selected concept, task context and learner response to the configured provider and may incur charges (up to five requests per run). The optional **Also assess approved tasks** checkbox also sends the approved criterion, dimension and example for tasks without outcomes. Plugin-owned JSON stores graph data, job metadata/counts and local approvals (source identifiers, fingerprints, reviewer-written criteria and examples). Do not paste private responses into rubric fields. Validated outcomes, assistance, original response times and citation fingerprints are stored locally in `reviews.json` v3. Generated criteria and examples may contain sensitive text. Back up the data directory before upgrading; v1 and v2 upgrade on the next write; older versions cannot read v3.
 
 Any future transcript analysis, model use, network activity, or persistent evidence collection must be explicitly documented and reviewed before release. Do not infer learner mastery from graph presence or from missing evidence.
 

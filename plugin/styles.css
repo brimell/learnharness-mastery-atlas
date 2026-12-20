@@ -134,3 +134,10 @@
   font-variant-numeric: tabular-nums;
 }
 .mastery-atlas .atlas-results details { padding: .75rem; background: color-mix(in srgb, currentColor 4%, transparent); border: none; border-radius: .5rem; }
+.mastery-atlas .atlas-mastery-controls { display:flex; flex-wrap:wrap; gap:.5rem; align-items:center; }
+.mastery-atlas .atlas-mastery-controls label { display:flex; align-items:center; }
+.mastery-atlas .atlas-mastery-columns { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,20rem),1fr)); gap:1rem; overflow-wrap:anywhere; }
+.mastery-atlas .atlas-mastery-columns > div > details > button { display:block; text-align:left; margin-inline:0; width:100%; }
+.mastery-atlas .atlas-mastery-columns section { max-height:70vh; overflow:auto; position:sticky; top:1rem; min-width:0; }
+.mastery-atlas .atlas-mastery-columns :is(input,textarea) { min-width:0; }
+.mastery-atlas summary { cursor:pointer; }

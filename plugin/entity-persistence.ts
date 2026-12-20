@@ -12,7 +12,7 @@ export function openEntityStore(
   return AtomicJsonEntityStore.open(files(directory, signal), path, tempPath);
 }
 
-function files(
+export function files(
   directory: string,
   signal: AbortSignal,
 ): import("../src/infrastructure/persistence/entity-store").AtomicJsonFileSystem {
@@ -32,6 +32,7 @@ function files(
       await writeFile(path, contents, {
         encoding: "utf8",
         flag: "wx",
+        flush: true,
         mode: 0o600,
         signal,
       });
@@ -59,21 +60,23 @@ export function reviewFile(directory: string, signal: AbortSignal) {
       if (text === null) return [];
       const data = JSON.parse(text);
       if (
-        (data?.schemaVersion !== 1 && data?.schemaVersion !== 2) ||
+        ![1, 2, 3].includes(data?.schemaVersion) ||
         !Array.isArray(data.rows) ||
         !data.rows.every(validApproval) ||
+        (data.schemaVersion < 3 && data.rows.some((a: Approval) =>
+          a.assessment?.process !== undefined || a.reviewer === "cheap-v2" || a.assessment?.reviewer === "cheap-scope-v2")) ||
         (data.schemaVersion === 1 && data.rows.some((a: Approval) => a.assessment !== undefined))
       )
         throw Error("Invalid review snapshot");
       return data.rows;
     },
     async save(rows: Approval[]) {
-      await replaceJson(fs, path, { schemaVersion: 2, rows });
+      await replaceJson(fs, path, { schemaVersion: 3, rows });
     },
   };
 }
 
-async function replaceJson(fs: ReturnType<typeof files>, path: string, value: unknown) {
+export async function replaceJson(fs: ReturnType<typeof files>, path: string, value: unknown) {
   const tmp = path + "." + randomUUID() + ".tmp";
   try {
     await fs.writeFile(tmp, JSON.stringify(value));

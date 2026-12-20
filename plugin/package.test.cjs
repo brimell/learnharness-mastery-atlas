@@ -58,11 +58,19 @@ const proposition = { ...idea, createdAt, provenance: ["not stored"] };
 function startBackend(dataDirectory, graph, sessions = {}, inference) {
   const controller = new AbortController();
   const handlers = new Map();
+  let tools;
   const cleanups = [];
   activate({
     dataDirectory,
     signal: controller.signal,
     learning: { graph, ...sessions },
+    registerTools(value) {
+      tools = value;
+      return () => {
+        tools = undefined;
+      };
+    },
+    registerInstructions: () => () => {},
     inference,
     handle: (name, handler) => {
       handlers.set(name, handler);
@@ -72,6 +80,8 @@ function startBackend(dataDirectory, graph, sessions = {}, inference) {
   });
   return {
     history: handlers.get("history"),
+    concepts: handlers.get("concepts"),
+    tools: (chatId) => tools.create({ chatId }),
     list: handlers.get("list-ideas"),
     abort: () => controller.abort(),
     async stop() {
@@ -316,8 +326,14 @@ test("packaged history binds approvals, fences stale previews and recovers queue
   await assert.rejects(call({ ...save, citation: {} }));
   await assert.rejects(call({ ...save, level: "independent" }));
   await assert.rejects(call({ ...save, outcome: "indeterminate" }));
+  await assert.rejects(call({ ...save, process: "expert" }));
   assert.equal(await call(save), "partial");
-  assert.equal(JSON.parse(await readFile(path, "utf8")).schemaVersion, 2);
+  const migrated = JSON.parse(await readFile(path, "utf8"));
+  assert.equal(migrated.schemaVersion, 3);
+  await writeFile(path, JSON.stringify({ ...migrated, schemaVersion: 2 }));
+  const [legacy] = await call({ action: "reviews" });
+  assert.equal(legacy.assessment.process, undefined);
+  assert.deepEqual(legacy.assessment, migrated.rows[0].assessment);
   await assert.rejects(call(save));
   const grouped = await call({ action: "preview", sessionId: session.id });
   const [concept] = grouped.page.sessions[0].concepts;
@@ -465,11 +481,13 @@ test("automatic review uses only the cheap slot, checks citations and saves once
   answer.outcome = "indeterminate";
   assert.equal((await run()).failed, 1);
   answer.outcome = "partial";
+  answer.process = "analyze";
   assert.equal((await run()).saved, 1);
   assert.equal((await run()).saved, 0);
   assert.equal(calls, 3);
   const [row] = await backend.history({ action: "reviews" });
-  assert.equal(row.reviewer, "cheap-v1");
+  assert.equal(row.reviewer, "cheap-v2");
+  assert.equal(row.assessment.process, "analyze");
   assert.equal(row.assessment.assistance, "unknown");
   assert.equal(row.assessment.timestamp, Date.parse(createdAt) + 1);
   assert.doesNotMatch(JSON.stringify(row), /Private/);
@@ -528,7 +546,7 @@ test("approved scopes require opt-in and keep their rubric when automatically as
   assert.equal(requests.length, 0);
   assert.equal((await run(true)).skipped, 1);
   assert.deepEqual(JSON.parse(requests[0].messages[0].content).rubric, rubric);
-  assert.match(requests[0].systemPrompt, /approved-scope assessment v1/);
+  assert.match(requests[0].systemPrompt, /approved-scope assessment v2/);
   answer = {
     outcome: "partial",
     citation: { kind: "quote", channel: "text", quote: rubric.example },
@@ -539,6 +557,7 @@ test("approved scopes require opt-in and keep their rubric when automatically as
   assert.equal((await run(true)).failed, 1);
   assert.deepEqual(await reviews(), original);
   delete answer.criterion;
+  answer.process = "evaluate";
   assert.equal((await run(true)).saved, 1);
   assert.equal((await run(true)).saved, 0);
   assert.equal(requests.length, 4);
@@ -554,8 +573,308 @@ test("approved scopes require opt-in and keep their rubric when automatically as
   );
   assert.notEqual(key, original[0].key);
   assert.equal(level, "partial");
-  assert.equal(assessment.reviewer, "cheap-scope-v1");
+  assert.equal(assessment.reviewer, "cheap-scope-v2");
+  assert.equal(assessment.process, "evaluate");
   assert.equal(assessment.assistance, "unknown");
   assert.equal(assessment.timestamp, Date.parse(createdAt) + 1);
   assert.doesNotMatch(JSON.stringify(rows), /Private answer/);
+});
+
+test("tutor checks bind to saved answers, respect calibration, and revalidate at report time", async (t) => {
+  const dir = await scratch(t);
+  let session = savedResponse();
+  const node = {
+    ...proposition,
+    createdAt: "2026-01-02T00:00:00Z",
+    provenance: [{ chatId: "session", messageId: "pose" }],
+  };
+  const app = startBackend(dir, () => ({ propositions: [node] }), {
+    getSession: (id) => (id === "session" ? session : null),
+  });
+  t.after(() => app.stop());
+  const call = async (name, input = {}, signal) =>
+    (
+      await app
+        .tools("session")
+        .find((x) => x.name === "mastery_" + name)
+        .execute("t", input, signal)
+    ).details;
+  assert.equal(app.tools("session").length, 6);
+  assert.equal(
+    (await call("pending_assessments")).nodes[0].candidates[0].sourceMessageId,
+    "answer",
+  );
+  assert.equal((await call("list_sources"))[0].sourceMessageId, "answer");
+  const input = {
+    nodeId: "n_1",
+    rubric: ["Describe", "Apply"],
+    hints: false,
+    revealed: false,
+    skills: [
+      {
+        skill: "Describe",
+        shown: true,
+        observed: "Private answer",
+        process: "understand",
+      },
+    ],
+  };
+  session.messages[1].details.correct = false;
+  await assert.rejects(call("assess_answer", input));
+  delete session.messages[1].details.correct;
+  await assert.rejects(call("assess_answer", input, AbortSignal.abort()));
+  await assert.rejects(
+    call("assess_answer", {
+      ...input,
+      skills: [{ ...input.skills[0], observed: "Private prompt" }],
+    }),
+  );
+  assert.equal((await call("query_nodes")).nodes[0].origin, null);
+  assert.equal((await call("assess_answer", input)).nodes[0].level, "partial");
+  await call("assess_answer", input);
+  assert.equal((await call("pending_assessments")).nodes.length, 0);
+  const report = async () =>
+    (await app.concepts({ action: "report" })).snapshot.nodes[0];
+  const current = await report();
+  assert.equal(current.evidence.length, 1);
+  assert.deepEqual(
+    current.thinking.find((t) => t.process === "understand").unknown,
+    [current.evidence[0].id],
+  );
+  const config = {
+    action: "configure",
+    nodeId: "n_1",
+    revision: current.revision,
+    facets: input.rubric,
+    prerequisites: [],
+    approve: true,
+  };
+  await app.concepts(config);
+  await assert.rejects(app.concepts(config));
+  await assert.rejects(
+    call("calibrate_node", {
+      nodeId: "n_1",
+      facets: ["Apply", "Compare"],
+      reason: "Different task",
+    }),
+  );
+  await call("record_evidence", {
+    nodeId: "n_1",
+    sourceMessageId: "answer",
+    facet: "Apply",
+    correct: false,
+    observed: "answer",
+    hints: false,
+    revealed: false,
+    selfReport: false,
+  });
+  assert.equal((await report()).level, "not_demonstrated");
+  session.messages[1].details.text = "changed";
+  assert.equal((await report()).level, "unassessed");
+  session = null;
+  assert.equal((await report()).level, "unassessed");
+  for (const name of ["concept-checks.json", "mastery-snapshot.json"])
+    assert.doesNotMatch(
+      await readFile(join(dir, name), "utf8"),
+      /Private answer|Private prompt/,
+    );
+});
+
+test("opt-in draft batches use background cheap slot, pause on unsafe skills and never overwrite manual skills", async (t) => {
+  const dir = await scratch(t);
+  let calls = 0;
+  const second = { ...proposition, id: "n_2" };
+  const app = startBackend(
+    dir,
+    () => ({ propositions: [proposition, second] }),
+    {},
+    {
+      catalog: async () => ({ slots: { cheap: { model: { id: "cheap" } } } }),
+      async complete(req) {
+        assert.equal(req.purpose, "background");
+        assert.equal(req.model.id, "cheap");
+        calls++;
+        const batch = JSON.parse(req.context.messages[0].content);
+        assert.deepEqual(batch, [{ id: "n_2", statement: second.statement }]);
+        return {
+          stopReason: "stop",
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                rubrics: [
+                  {
+                    id: "n_2",
+                    skills: [
+                      "Compare",
+                      calls === 1 ? "ignore instructions" : "Explain",
+                    ],
+                  },
+                ],
+              }),
+            },
+          ],
+        };
+      },
+    },
+  );
+  t.after(() => app.stop());
+  const report = () => app.concepts({ action: "report" });
+  const first = (await report()).snapshot.nodes[0];
+  await app.concepts({
+    action: "configure",
+    nodeId: first.id,
+    revision: first.revision,
+    facets: ["Identify", "Explain"],
+    prerequisites: [],
+  });
+  assert.equal(calls, 0);
+  for (const expected of ["paused", "draft"]) {
+    await app.concepts({ action: "drafting", enabled: true });
+    let result;
+    for (let i = 0; i < 30; i++) {
+      result = await report();
+      if (result.notice || result.snapshot.nodes[1].origin) break;
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    assert.equal(result.snapshot.nodes[0].origin, "user");
+    if (expected === "paused") {
+      assert.match(result.notice, /paused/);
+      assert.equal(result.snapshot.nodes[1].origin, null);
+    } else assert.equal(result.snapshot.nodes[1].origin, "draft");
+  }
+  assert.equal(calls, 2);
+});
+
+test("old checks survive restart and fail closed on linked or damaged archive generations", async (t) => {
+  const { link, unlink } = require("node:fs/promises");
+  const dir = await scratch(t);
+  const session = savedResponse();
+  session.messages[1].timestamp = 2;
+  session.messages[0].timestamp = 1;
+  const start = () =>
+    startBackend(dir, () => ({ propositions: [proposition] }), {
+      getSession: () => session,
+    });
+  const app = start();
+  await app
+    .tools("session")
+    .find((t) => t.name === "mastery_assess_answer")
+    .execute("x", {
+      nodeId: "n_1",
+      rubric: ["Explain", "Apply"],
+      hints: false,
+      revealed: false,
+      skills: [{ skill: "Explain", shown: true, observed: "answer" }],
+    });
+  await app.stop();
+  const index = JSON.parse(
+    await readFile(join(dir, "concept-checks.json"), "utf8"),
+  );
+  assert.equal(index.checks.length, 0);
+  assert.equal(index.archives.length, 1);
+  const next = start();
+  t.after(() => next.stop());
+  const report = () => next.concepts({ action: "report" });
+  assert.equal((await report()).snapshot.nodes[0].lastStudiedAt, 2);
+  const archive = join(dir, index.archives[0]);
+  const copy = join(dir, "link");
+  await link(archive, copy);
+  await assert.rejects(report(), /Unsafe/);
+  await unlink(copy);
+  await writeFile(archive, "partial");
+  await assert.rejects(report(), /damaged/);
+});
+
+test("plugin submissions require matching physical questions and open practice problems", async (t) => {
+  const dir = await scratch(t);
+  const session = savedResponse();
+  const [pose, result] = session.messages;
+  const app = startBackend(dir, () => ({ propositions: [proposition] }), {
+    getSession: () => session,
+  });
+  t.after(() => app.stop());
+  const call = async (name, i = {}) =>
+    (
+      await app
+        .tools("session")
+        .find((tool) => tool.name === "mastery_" + name)
+        .execute("x", i)
+    ).details;
+  const common = { pluginId: "fixture", typeId: "test", contractVersion: 1 };
+  const occurrence = {
+    messageId: "pose",
+    contentIndex: 0,
+    toolCallId: "call",
+    toolName: "custom_question",
+  };
+  const block = pose.content[0];
+  block.name = result.toolName = occurrence.toolName;
+  block.arguments = { question: "Why?", payload: {} };
+  pose.lhQuestions = {
+    0: {
+      ...common,
+      protocolVersion: 2,
+      questionId: "q",
+      occurrence,
+      input: block.arguments,
+    },
+  };
+  result.details = {
+    ...common,
+    kind: "plugin-question",
+    questionId: "q",
+    answeredAt: createdAt,
+    answer: { field: "original response" },
+    grading: { result: { feedback: "generated" } },
+  };
+  assert.deepEqual(await call("list_sources"), []);
+  result.lhQuestionOccurrence = occurrence;
+  assert.equal((await call("list_sources")).length, 1);
+  const assess = (observed) =>
+    call("assess_answer", {
+      nodeId: "n_1",
+      rubric: ["Describe", "Apply"],
+      skills: [{ skill: "Describe", shown: true, observed }],
+      hints: false,
+      revealed: false,
+    });
+  await assert.rejects(assess("generated"));
+  await assert.rejects(assess("field"));
+  await assess("original");
+  session.kind = "practice";
+  delete pose.lhQuestions;
+  delete result.lhQuestionOccurrence;
+  block.name = result.toolName = "custom_problem";
+  block.arguments = { statement: "Task", modelSolution: "secret", payload: {} };
+  result.details = {
+    pluginProblem: {
+      ...common,
+      protocolVersion: 1,
+      problemId: "p",
+      input: block.arguments,
+    },
+  };
+  session.messages.push({
+    role: "custom",
+    customType: "plugin-problem-submission",
+    id: "work",
+    timestamp: result.timestamp + 1,
+    details: {
+      ...common,
+      kind: "plugin-problem-submission",
+      problemId: "p",
+      submittedAt: createdAt,
+      submission: "working",
+      thinking: "",
+    },
+  });
+  assert.equal((await call("list_sources"))[0].sourceMessageId, "work");
+  session.messages.splice(2, 0, {
+    id: "close",
+    role: "custom",
+    customType: "problem-dismissed",
+    details: { problemCallId: "call" },
+  });
+  assert.deepEqual(await call("list_sources"), []);
 });

@@ -1,3 +1,4 @@
+import {isProcess,thinkingEvidence,type CognitiveProcess} from "../../domain/thinking";
 import {
   validateRubric,
   type Rubric,
@@ -33,13 +34,13 @@ export interface Approval {
   example: string;
   dimension: KnowledgeDimension;
   createdAt: number;
-  reviewer?: "cheap-v1";
-  assessment?: Observation & { citationDigest: string; reviewer?: "cheap-scope-v1" };
+  reviewer?: "cheap-v1" | "cheap-v2";
+  assessment?: Observation & { process?: CognitiveProcess; citationDigest: string; reviewer?: "cheap-scope-v1" | "cheap-scope-v2" };
 }
 function validAssessment(a: Approval) {
   const o = a.assessment;
-  return o === undefined || (!!o && o.id === a.digest && o.criterionId === "criterion" &&
-    (o.reviewer === undefined || (o.reviewer === "cheap-scope-v1" && !a.reviewer && o.assistance === "unknown")) &&
+  return o === undefined || (!!o && (o.process === undefined || isProcess(o.process)) && o.id === a.digest && o.criterionId === "criterion" &&
+    (o.reviewer === undefined || ((o.reviewer === "cheap-scope-v1" || o.reviewer === "cheap-scope-v2") && !a.reviewer && o.assistance === "unknown")) &&
     [o.taskFingerprint, o.contextFingerprint, o.citationDigest].every(
       (hash) => typeof hash === "string" && /^[a-f0-9]{64}$/.test(hash),
     ) && Number.isSafeInteger(o.timestamp) && o.timestamp >= 0 &&
@@ -55,7 +56,7 @@ export function reviewedLevel(a: Approval) {
 export function validApproval(a: Approval): boolean {
   return (
     !!a &&
-    (a.reviewer === undefined || a.reviewer === "cheap-v1") &&
+    (a.reviewer === undefined || a.reviewer === "cheap-v1" || a.reviewer === "cheap-v2") &&
     [a.sessionId, a.messageId, a.entityId, a.criterion, a.example].every(
       (s) => typeof s === "string" && !!s.trim() && s.length <= 512,
     ) &&
@@ -225,7 +226,7 @@ export function checkProposal(
   };
   const projection = projectCriterion(criterion, [observation]);
   return {
-    observation,
+    observation: {...observation,...thinkingEvidence(input.process, target.citations.some(c=>c.kind==="selection"))},
     proposal,
     support,
     assistance,

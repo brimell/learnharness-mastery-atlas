@@ -1,3 +1,4 @@
+import { registerConcepts } from "./concepts";
 import type { PluginBackendContext } from "index";
 import {
   listActiveGraphNodes,
@@ -40,6 +41,7 @@ export function activate(ctx: PluginBackendContext): void {
     );
     return result;
   }
+  registerConcepts(ctx, serialize);
   async function refresh(): Promise<GraphIdea[]> {
     const store = await getStore();
     await reconcileGraph(listPropositions(ctx), store, Date.now(), ctx.signal);

@@ -29,7 +29,8 @@
 - [x] Guided session or concept backfill with locally confirmed criterion outcomes.
 - [ ] Implement automated idempotent historical backfill with dry-run, checkpoints, cancellation and recovery (select individual concepts to backfill).
 - [x] Connect concept browsing, native task review, durable local scopes, hypothetical proposal checks, session previews and manually run discovery jobs to desktop controls (mock SDK and browser verification only).
-- [ ] Add tutor tools and assessment UI for validated evidence and learner profiles.
+- [x] Add tutor checks, versioned concept checklists, opt-in background drafting, profiles, review reminders and exports.
+- [ ] Verify tool use with real models, evaluate assessment quality and implement multidimensional learner profiles.
 - [ ] Add diagnosis, relationship assessment, retention scheduling and recommendation ranking.
 - [ ] Add methodology research, evaluation corpus, privacy and operational documentation.
 - [x] Add release manifest/version checks, deterministic ZIP packaging and bounded archive preflight, release workflow, and publication documentation. Local checks are not an official catalogue validator.
