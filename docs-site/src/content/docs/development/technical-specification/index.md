@@ -1408,7 +1408,7 @@ Historical evidence backfill remains planned. The implemented experimental disco
 - **Scope and preview:** Group resolved active concept nodes beneath each session. Select one concept or select the whole session to include all reviewed concepts displayed for it. Preview uses locally paged saved session summaries and reads only the current page (default 5 sessions, maximum 20), with optional inclusive modification-time bounds. Sessions with more than 2,000 projected messages are deferred; the SDK still loads a whole session at once.
 - **Read-only dry run:** Scan selected saved sessions for candidate eligibility and concept membership only. Use separately supplied reviewer approvals bound to the saved task context, re-resolving approved criteria against the active rubrics at scan time. Count a candidate as review-matched for the selected concept only if its resolved scope includes that concept version. Distinguish review-matched candidates, candidates with a resolved scope outside the concept, ineligible candidates, and candidates deferred because review is missing or unresolved. Do not infer membership or create approvals. Dry runs make no persistent writes, model calls, or evidence records.
 - **Plan and enqueue:** Pin the concept identity and version, each selected session ID and its saved modification timestamp, and an explicit review revision. That revision identifies the supplied review inputs for deduplication, not an approval or a durable review record. Enqueue one job per selected session and scan/checkpoint all reviewed concepts in that session together. Deduplicate on `(session ID, saved modification timestamp, review revision)`, so concept and whole-session selections do not create duplicate scans. Changed snapshots, new session IDs, or a new review revision require fresh discovery rather than reusing an earlier result.
-- **Run and checkpoint:** Revalidate the pinned concept and session metadata and re-resolve the supplied approvals against the active rubrics. Defer a missing session or one whose saved modification timestamp no longer matches; do not silently scan a newer session version. Atomically commit transcript-free outcome counts and job status as the per-session checkpoint. Require a current lease and a non-cancelled job at commit time so cancelled work and expired or superseded attempts cannot publish results. Recovery skips completed checkpoints and retries unfinished work under a new claim, up to three attempts. Explicit cancellation is terminal; interruption by caller abort leaves the lease to expire so unfinished work can recover.
+- **Run and checkpoint:** Revalidate the pinned concept and session metadata and re-resolve the supplied approvals against the active rubrics. Defer a missing session or one whose saved modification timestamp no longer matches; do not silently scan a newer session version. Atomically commit transcript-free outcome counts and job status as the per-session checkpoint. Check the lease before reading a queued session and after each session and review read. Require a current lease and a non-cancelled job at commit time so cancelled work and expired or superseded attempts cannot publish results. Recovery skips completed checkpoints and retries unfinished work under a new claim, up to three attempts. Explicit cancellation is terminal; interruption by caller abort leaves the lease to expire so unfinished work can recover.
 - **Limits:** The session ID and saved modification timestamp are a lightweight version marker, not a full snapshot or source content hash. An ID-based continuation is not a snapshot either: rediscover from the beginning to find earlier IDs or edits. The plugin integrates user-triggered discovery and durable local approvals (ADR 0005), not semantic assessment, evidence persistence or mastery updates. See [ADR 0004](../../architecture/decisions/0004-concept-selective-historical-discovery/).
 
 ### 15.1 Backfill configuration
@@ -1538,9 +1538,9 @@ Implement a local durable job queue.
 
 **Implemented prototype:** a single-owner JSON store deduplicates enqueue requests by key, claims due jobs by priority and schedule, and checkpoints progress under a renewable lease. Claiming also recovers expired leases within the attempt budget. Cancellation and lease expiry prevent further updates from the stale attempt. Payloads are limited to small scalar metadata, and failures use fixed categories rather than free-form errors.
 
-Historical discovery schedules at most two retries for unclassified scan errors. The delay is sampled from the upper half of an exponentially increasing window (500–1,000 ms, then 1,000–2,000 ms; ceiling capped at 30 seconds). The due time survives restart. A retry still requires a manual run; no timer starts. A changed review revision invalidates the queued input: fail without retry and require a fresh preview.
+Historical discovery schedules at most two retries for unclassified scan errors. The delay is sampled from the upper half of an exponentially increasing window (500–1,000 ms, then 1,000–2,000 ms; ceiling capped at 30 seconds). The due time survives restart. A retry requires a due claim during a user-started batch or single run; no timer starts. A changed review revision invalidates the queued input: fail without retry and require a fresh preview.
 
-**Still planned:** active workers and cooperative aborts, priority fairness, retry policies beyond historical discovery, pause/resume controls, execution history, resource budgets, and atomic evidence/session/job commits. The current store does not coordinate multiple writers or guarantee exactly-once execution.
+**Still planned:** continuous workers and model cancellation, retry policies beyond historical discovery, pause/resume controls, execution history, resource budgets, and atomic evidence/session/job commits. The current store does not coordinate multiple writers or guarantee exactly-once execution.
 
 ```typescript
 type JobStatus =
@@ -1583,6 +1583,8 @@ Support job types for:
 
 ### 16.1 Worker behaviour
 
+The Jobs panel can start one backend discovery batch per activation at a time. A batch stops after five attempts or when nothing is due. It serializes one scan at a time alongside interactive operations. A stop request prevents the next claim without cancelling the current job. Closing the panel does not stop a batch; deactivation interrupts work and waits for shutdown. Startup never resumes a batch automatically.
+
 - Claim jobs atomically.
 - Use bounded concurrency.
 - Persist execution leases.
@@ -1591,6 +1593,8 @@ Support job types for:
 - Use abort signals for model requests.
 - Prioritise interactive assessment over large historical jobs.
 - Avoid starving low-priority jobs.
+
+The single-owner store normally claims due work by priority, then due time and ID. Once any eligible job has been ready for a minute, the oldest ready job wins, with normal ordering for ties. Ready time starts at the later of the scheduled time and last state change, so retries and newly submitted backdated requests cannot jump the queue. Type-specific workers never claim other job types.
 
 ### 16.2 Retries
 

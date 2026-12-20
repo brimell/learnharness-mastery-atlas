@@ -124,14 +124,16 @@ test('cancellation fences a blocked scan and interruption resumes after restart 
   const reopened = await open();
   tick(60_000);
   const restarted = create(reopened);
+  let reviewReads = 0;
   const cancelling = create(reopened, {
     ...host, async getSession(id) {
       const job = jobs.find(entry => entry.payload.sessionId === id);
       assert.equal(await restarted.cancel(job.id), true);
       return host.getSession(id);
     },
-  });
+  }, { async read() { reviewReads++; throw new Error('unexpected review'); } });
   const cancelled = await cancelling.runNext();
+  assert.equal(reviewReads, 0);
   assert.equal(cancelled.status, 'cancelled');
   assert.equal(cancelled.discoveryResult, undefined);
   assert.equal((await restarted.runNext()).status, 'completed');
