@@ -1,6 +1,6 @@
 # Host integration capability matrix
 
-**Status: investigation in progress.** This matrix is based on LearnHarness Community Plugin API v1 authoring documentation, not a disposable-app integration test or a complete source audit. Re-check contracts against the exact target release before declaring compatibility. No `minAppVersion` is set until the implementation is pinned and tested.
+**Status: investigation in progress.** This matrix is based on LearnHarness Community Plugin API v1 authoring documentation, not a disposable-app integration test or a complete source audit. Re-check contracts against the exact target release before declaring compatibility. The graph browser preview targets LearnHarness 0.9.2; this is a build target, not a claim of runtime compatibility.
 
 | Capability | Support / stability | API or source contract | Implementation / fallback |
 |---|---|---|---|
@@ -24,4 +24,4 @@
 
 ## Version and limitations
 
-The repository documentation previously inspected identified LearnHarness 0.9.2 and API v1. API v1 may gain capabilities without changing its number. Pin the SDK/types from the exact app release and verify the target release before packaging. Source-level implementation and runtime behavior remain to be confirmed in a disposable installation. The host graph is derived substantially from teacher prose and is not a record of learner knowledge; learner evidence must come from session transcripts.
+The preview build checks the installed authoring bundle for LearnHarness 0.9.2, API v1 and SDK 1.0.0, then compiles against its public declarations. The frontend registers a sidebar action and a view; the backend reads only `ctx.learning.graph().propositions` and returns display fields. The preview does not write graph or plugin data. Desktop activation still needs a disposable-profile smoke test. API v1 may gain capabilities without changing its number. The host graph is derived substantially from teacher prose and is not a record of learner knowledge; learner evidence must come from session transcripts.

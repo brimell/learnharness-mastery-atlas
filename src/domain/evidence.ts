@@ -1,7 +1,6 @@
-import type { KnowledgeDimension } from "./mastery";
+import type { Assistance, KnowledgeDimension } from "./mastery";
 
 export type EvidenceOutcome = "demonstrated" | "partial" | "contradicted" | "not_demonstrated" | "indeterminate";
-export type Assistance = "independent" | "minor_prompt" | "substantial_hint" | "worked_solution" | "unknown";
 export interface SourceMessage {
   id: string;
   sessionId: string;

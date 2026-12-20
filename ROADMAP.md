@@ -2,8 +2,13 @@
 
 - [x] Record preliminary API v1 host capability investigation.
 - [x] Establish domain entity/rubric contracts and deterministic mastery projection prototype.
-- [ ] Pin exact LearnHarness SDK/API types and verify package activation in disposable app.
-- [ ] Implement atomic, versioned persistence and mock host adapter tests.
+- [x] Add deterministic evidence-source validation and host-independent graph reconciliation prototypes with focused tests.
+- [x] Build a read-only graph browser preview against the LearnHarness 0.9.2 authoring SDK (API v1, SDK 1.0.0).
+- [ ] Verify package activation and graph browsing in a disposable LearnHarness profile.
+- [x] Add an injected-filesystem, atomic JSON entity-store prototype with schema-version validation, backup recovery, and focused tests.
+- [x] Commit complete graph scans as one atomic entity batch; reject incomplete scans without changing persisted entities.
+- [ ] Extend persistence to all required records, ordered migrations, transactions, deletion/export, and host-backed filesystem verification.
+- [ ] Add mock host adapter tests.
 - [ ] Implement real graph/session adapter and incremental reconciliation.
 - [ ] Build rubric generation, source validation, evidence persistence, and projection rebuild vertical slice.
 - [ ] Implement idempotent historical backfill with dry-run, checkpoints, cancellation and recovery.
