@@ -1,3 +1,4 @@
+import { chatReview } from "./chat-review";
 import { processes } from "../src/domain/thinking";
 import { thinkingGuidance } from "./thinking-guidance";
 import { pluginSubmission } from "./submission-sources";
@@ -319,6 +320,11 @@ export function registerConcepts(
       if (!check) throw Error("Unknown check");
       data.checks = data.checks.filter((c) => c !== check);
       changed = true;
+    } else if (action === "chat-updates" && chatId === undefined) {
+      if (typeof i.enabled !== "boolean") throw Error("Invalid preference");
+      if (i.enabled) data.chatSince ??= Date.now();
+      else delete data.chatSince;
+      changed = true;
     } else if (action === "drafting" && chatId === undefined) {
       if (typeof i.enabled !== "boolean") throw Error("Invalid preference");
       data.drafting = i.enabled;
@@ -444,12 +450,22 @@ export function registerConcepts(
     return {
       snapshot,
       drafting: data.drafting,
+      draftingNow: !!worker,
+      chatUpdates: data.chatSince !== undefined,
+      ...scanner.status(),
       notice: [notice, files.notice].filter(Boolean).join(" "),
     };
   }
   let timer: ReturnType<typeof setTimeout> | undefined;
   let drafting: AbortController | undefined;
   let worker: Promise<void> | undefined;
+  const scanner = chatReview(
+    ctx,
+    digest,
+    serialize,
+    (id) => answers(ctx, id),
+    () => worker,
+  );
   let paused = false;
   function schedule(draft: boolean) {
     if (ctx.signal.aborted) return;
@@ -461,16 +477,24 @@ export function registerConcepts(
       if (draft) start();
     }, 1000);
   }
-  function start() {
+  function start(remaining?: Set<string>) {
     if (worker || paused || ctx.signal.aborted) return worker;
     drafting = new AbortController();
     const signal = AbortSignal.any([drafting.signal, ctx.signal]);
     worker = (async () => {
       try {
-        for (let batch = 0; batch < 5; batch++) {
-          if (!(await draftBatch(ctx, signal, digest, serialize))) break;
+        for (
+          let batch = 0;
+          remaining ? remaining.size > 0 : batch < 5;
+          batch++
+        ) {
+          if (!(await draftBatch(ctx, signal, digest, serialize, remaining)))
+            break;
           schedule(false);
         }
+        if (remaining && !signal.aborted)
+          notice =
+            "Draft run finished. Statements over 1,000 characters are skipped.";
       } catch {
         if (!signal.aborted) {
           paused = true;
@@ -487,6 +511,10 @@ export function registerConcepts(
   if (ctx.events) {
     ctx.cleanup(
       ctx.events.on((event) => {
+        if (event.type === "turn-settled") {
+          void start();
+          scanner.turn(event.chatId);
+        }
         if (
           [
             "turn-settled",
@@ -495,7 +523,7 @@ export function registerConcepts(
             "chats-changed",
           ].includes(event.type)
         )
-          schedule(true);
+          schedule(event.type !== "turn-settled");
       }),
     );
     void start();
@@ -503,6 +531,7 @@ export function registerConcepts(
   ctx.cleanup(async () => {
     clearTimeout(timer);
     drafting?.abort();
+    await scanner.stop();
     await worker;
   });
   ctx.cleanup(
@@ -510,6 +539,27 @@ export function registerConcepts(
       const i = record(input),
         action = String(i?.action);
       if (action === "drafting" && i?.enabled === false) drafting?.abort();
+      if (action === "scan-chats" || action === "stop-scan") {
+        if (action === "scan-chats") scanner.all();
+        else await scanner.stop();
+        return serialize(() => run("report", {}));
+      }
+      if (action === "chat-updates" && i?.enabled === false)
+        await scanner.stop();
+      if (action === "stop-drafts") {
+        drafting?.abort();
+        await worker;
+        notice = "Draft run stopped.";
+        return serialize(() => run("report", {}));
+      }
+      if (action === "draft-all") {
+        if (worker) drafting?.abort();
+        await worker;
+        paused = false;
+        notice = "Drafting missing checklists…";
+        void start(new Set(ctx.learning.graph().propositions.map((n) => n.id)));
+        return serialize(() => run("report", {}));
+      }
       const result = await serialize(() => run(action, input));
       if (action === "drafting" && i?.enabled === true) {
         paused = false;
@@ -566,5 +616,9 @@ export type ConceptReport = {
     } & ReturnType<ConceptReview["profile"]>)[];
   };
   drafting: boolean;
+  draftingNow: boolean;
+  chatUpdates: boolean;
+  scanning: boolean;
+  scanNotice: string;
   notice: string;
 };

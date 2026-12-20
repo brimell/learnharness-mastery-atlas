@@ -58,12 +58,20 @@ const proposition = { ...idea, createdAt, provenance: ["not stored"] };
 function startBackend(dataDirectory, graph, sessions = {}, inference) {
   const controller = new AbortController();
   const handlers = new Map();
-  let tools;
+  let tools, listener;
   const cleanups = [];
   activate({
     dataDirectory,
     signal: controller.signal,
     learning: { graph, ...sessions },
+    events: {
+      on(fn) {
+        listener = fn;
+        return () => {
+          listener = undefined;
+        };
+      },
+    },
     registerTools(value) {
       tools = value;
       return () => {
@@ -79,6 +87,7 @@ function startBackend(dataDirectory, graph, sessions = {}, inference) {
     cleanup: (dispose) => cleanups.push(dispose),
   });
   return {
+    turn: (chatId) => listener({ type: "turn-settled", chatId }),
     history: handlers.get("history"),
     concepts: handlers.get("concepts"),
     tools: (chatId) => tools.create({ chatId }),
@@ -730,11 +739,16 @@ test("opt-in draft batches use background cheap slot, pause on unsafe skills and
   });
   assert.equal(calls, 0);
   for (const expected of ["paused", "draft"]) {
-    await app.concepts({ action: "drafting", enabled: true });
+    await app.concepts(
+      expected === "paused"
+        ? { action: "drafting", enabled: true }
+        : { action: "draft-all" },
+    );
     let result;
     for (let i = 0; i < 30; i++) {
       result = await report();
-      if (result.notice || result.snapshot.nodes[1].origin) break;
+      if (result.notice.includes("paused") || result.snapshot.nodes[1].origin)
+        break;
       await new Promise((r) => setTimeout(r, 5));
     }
     assert.equal(result.snapshot.nodes[0].origin, "user");
@@ -877,4 +891,112 @@ test("plugin submissions require matching physical questions and open practice p
     details: { problemCallId: "call" },
   });
   assert.deepEqual(await call("list_sources"), []);
+});
+
+test("chat scans cite only learner text, resume and update the same concept from a new chat", async (t) => {
+  const dir = await scratch(t);
+  const sessions = new Map([["session", savedResponse()]]);
+  let calls = 0;
+  const open = () =>
+    startBackend(
+      dir,
+      () => ({ propositions: [proposition] }),
+      {
+        listSessions: () => Array.from(sessions.values()),
+        getSession: (id) => sessions.get(id),
+      },
+      {
+        catalog: async () => ({ slots: { cheap: { model: { id: "cheap" } } } }),
+        complete: async (req) => {
+          calls++;
+          assert.equal(req.purpose, "background");
+          const { response } = JSON.parse(req.context.messages[0].content);
+          return {
+            stopReason: "stop",
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify({
+                  checks: [
+                    {
+                      id: "n_1",
+                      skills: [
+                        {
+                          skill: "Explain",
+                          shown: true,
+                          observed: calls === 1 ? "fabricated" : response[0],
+                          process: "understand",
+                        },
+                      ],
+                    },
+                  ],
+                }),
+              },
+            ],
+          };
+        },
+      },
+    );
+  let app = open();
+  t.after(() => app.stop());
+  async function finish() {
+    for (let i = 0; i < 100; i++) {
+      const r = await app.concepts({ action: "report" });
+      if (!r.scanning) return r.snapshot.nodes[0].evidence;
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    assert.fail("Scan did not settle");
+  }
+  const node = (await app.concepts({ action: "report" })).snapshot.nodes[0];
+  await app.concepts({
+    action: "configure",
+    nodeId: node.id,
+    revision: node.revision,
+    facets: ["Explain", "Apply"],
+    prerequisites: [],
+  });
+  app.turn("session");
+  assert.deepEqual(await finish(), []);
+  assert.equal(calls, 0);
+  await app.concepts({ action: "scan-chats" });
+  assert.deepEqual(await finish(), []);
+  await app.concepts({ action: "scan-chats" });
+  const [first] = await finish();
+  assert.equal(first.assistance, "unknown");
+  assert.equal(first.reviewer, "chat-v1");
+  assert.equal(first.timestamp, Date.parse(createdAt) + 1);
+  await app.concepts({ action: "chat-updates", enabled: true });
+  await app.stop();
+  app = open();
+  await app.concepts({ action: "scan-chats" });
+  assert.equal((await finish()).length, 1);
+  assert.equal(calls, 2);
+  const timestamp = Date.now();
+  sessions.set("new", {
+    id: "new",
+    updatedAt: new Date(timestamp).toISOString(),
+    messages: [
+      {
+        id: "q",
+        role: "assistant",
+        stopReason: "stop",
+        content: "Why?",
+        timestamp,
+      },
+      {
+        id: "a",
+        role: "user",
+        content: "Because the premise holds.",
+        timestamp,
+      },
+    ],
+  });
+  app.turn("new");
+  const evidence = await finish();
+  assert.equal(evidence.length, 2);
+  assert.equal(evidence[0].sessionId, "new");
+  assert.equal(evidence[0].process, "understand");
+  app.turn("new");
+  assert.equal((await finish()).length, 2);
+  assert.equal(calls, 3);
 });

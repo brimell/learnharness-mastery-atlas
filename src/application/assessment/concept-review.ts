@@ -40,6 +40,7 @@ export interface Answer {
   incorrect: boolean;
 }
 interface Check extends Observation {
+  reviewer?: "chat-v1";
   process?: CognitiveProcess;
   nodeId: string;
   version: number;
@@ -56,6 +57,8 @@ export interface Ledger {
   rubrics: Calibration[];
   checks: Check[];
   drafting: boolean;
+  chatSince?: number;
+  chatReceipts?: string[];
 }
 function requireValid(value: unknown): asserts value {
   if (!value) throw Error("Invalid mastery record");
@@ -90,6 +93,11 @@ export function validateLedger(data: Ledger) {
   requireValid(
     data?.schemaVersion === 1 &&
       typeof data.drafting === "boolean" &&
+      (data.chatSince === undefined || time(data.chatSince)) &&
+      (data.chatReceipts === undefined ||
+        (Array.isArray(data.chatReceipts) &&
+          data.chatReceipts.length <= 10000 &&
+          data.chatReceipts.every(hash))) &&
       Array.isArray(data.rubrics) &&
       Array.isArray(data.checks),
   );
@@ -121,6 +129,8 @@ export function validateLedger(data: Ledger) {
     const r = versions.get(c.version);
     requireValid(
       r &&
+        (c.reviewer === undefined ||
+          (c.reviewer === "chat-v1" && c.assistance === "unknown")) &&
         (c.process === undefined || isProcess(c.process)) &&
         r.nodeId === c.nodeId &&
         r.facets.includes(c.criterionId) &&
@@ -226,7 +236,12 @@ export class ConceptReview {
     this.active.set(id, r);
     return r;
   }
-  assess(id: string, a: Answer, input: Record<string, unknown>) {
+  assess(
+    id: string,
+    a: Answer,
+    input: Record<string, unknown>,
+    reviewer?: "chat-v1",
+  ) {
     requireValid(
       a.timestamp <= this.now &&
         typeof input.hints === "boolean" &&
@@ -304,6 +319,7 @@ export class ConceptReview {
       ]);
       const check: Check = {
         id: key,
+        ...(reviewer ? { reviewer } : {}),
         ...thinkingEvidence(s.process, s.selectionIndex !== undefined),
         nodeId: id,
         version: r.version,
@@ -390,7 +406,9 @@ export class ConceptReview {
           fromNode,
           mode,
           process,
+          reviewer,
         }) => ({
+          ...(reviewer ? { reviewer } : {}),
           ...(process ? { process } : {}),
           id,
           sessionId,

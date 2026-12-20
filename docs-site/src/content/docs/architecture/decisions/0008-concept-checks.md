@@ -9,3 +9,8 @@ Use Atlas criterion and dimension projections, not the reference plugin's numeri
 ## v2 archive index
 
 The on-disk v2 index upgrades v1 on the next save. Checks older than 180 days are written to immutable, checksum-named yearly JSONL generations in the plugin data directory. Flush before atomically replacing the live index, then remove superseded generations. An interrupted save may leave an unreferenced generation, never an authoritative partial line. New archive write failures fall back to retaining checks in the atomic index. Referenced files must exist, be regular single-link files and match their checksum. Refuse to project or overwrite incomplete history; restore the index and its referenced files together from backup. The current implementation reads all generations when rebuilding the ledger and assumes one backend writer. It does not implement the reference plugin's rolling score expiry.
+
+
+## Chat review v1
+
+A separate opt-in worker checks one written answer against up to eight active rubrics at a time. Re-read the answer and rubric versions after inference and validate exact quotes using the same concept assessment operation as tutor tools. Never let the model supply independence, source IDs, timestamps or new skills. The v2 index adds optional `chatSince` (absent means disabled) and `chatReceipts` (bounded completion hashes, saved atomically with the checks). `reviewer: chat-v1` identifies these unknown-assistance observations. An interrupted run is restarted explicitly; recent completed batches including abstentions are skipped. An older plugin may discard these optional preferences and receipts on write. Backfill approvals remain separate.
