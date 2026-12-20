@@ -12,6 +12,7 @@ async function smoke(activate) {
       settings,
       humanReview = false,
       approved = false,
+      includeApproved,
       queued = false,
       batch = "idle",
       ran = false;
@@ -57,8 +58,10 @@ async function smoke(activate) {
           i.action === "automatic" &&
           i.sessionId === "s" &&
           i.concept === "x"
-        )
+        ) {
+          includeApproved = i.includeApproved;
           return { saved: 1, failed: 0, skipped: 0, next: null };
+        }
         if (i.action === "sessions")
           return [
             { id: "s", title: "Lesson", updatedAt: 1 },
@@ -225,9 +228,16 @@ async function smoke(activate) {
     await click("Run automatic review");
     if (!document.body.innerText.includes("1 saved"))
       throw Error("No automatic review");
-    const closeSettings = settings(document.body, new AbortController().signal);
+    if (includeApproved !== false)
+      throw Error("Approved scopes not private by default");
+    visible(".mastery-atlas input[type=checkbox]").click();
+    await click("Run automatic review");
+    if (includeApproved !== true) throw Error("Missing scope opt-in");
+    const settingsRoot = document.createElement("div");
+    document.body.append(settingsRoot);
+    const closeSettings = settings(settingsRoot, new AbortController().signal);
     await tick();
-    visible("input[type=checkbox]").click();
+    settingsRoot.querySelector("input[type=checkbox]").click();
     await tick();
     closeSettings();
     await click("Change selection");

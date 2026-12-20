@@ -396,6 +396,7 @@ export function workspace(
           };
         }
         if (!humanReview) {
+          const includeApproved = input("checkbox");
           let offset = 0;
           const run = button(
             "Run automatic review",
@@ -403,6 +404,7 @@ export function workspace(
               const current = idea ?? available[picker.selectedIndex - 1];
               if (!current) return;
               picker.disabled = true;
+              includeApproved.disabled = true;
               try {
                 const outcome = await call<
                   | { missingModel: true }
@@ -416,6 +418,7 @@ export function workspace(
                   token,
                   sessionId: session.sessionId,
                   concept: current.id,
+                  includeApproved: includeApproved.checked,
                   offset,
                 });
                 if ("missingModel" in outcome) {
@@ -439,19 +442,32 @@ export function workspace(
                 run.textContent =
                   next === null ? "Run automatic review" : "Review next tasks";
               } finally {
+                includeApproved.disabled = false;
                 picker.disabled = false;
               }
             },
             "Could not review. Check your cheap model and refresh the selection.",
           );
           run.disabled = !idea;
-          picker.onchange = () => {
+          function resetRun() {
             offset = 0;
             review.replaceChildren();
             run.textContent = "Run automatic review";
-            run.disabled = !picker.selectedIndex;
+            run.disabled = !idea && !picker.selectedIndex;
+          }
+          includeApproved.onchange = resetRun;
+          picker.onchange = () => {
+            includeApproved.checked = false;
+            resetRun();
           };
-          card.append(run, review);
+          card.append(
+            label(
+              "Also assess approved tasks without outcomes. Send their criteria, dimensions and examples to the cheap model.",
+              includeApproved,
+            ),
+            run,
+            review,
+          );
           continue;
         }
         async function load(reopen?: string) {
@@ -727,7 +743,13 @@ export function workspace(
         p(
           `${row.dimension} · ${row.entityId} v${row.version} · ${row.sessionId} / ${row.messageId}`,
         ),
-        p(row.reviewer ? "Automatic review · cheap model" : "Human review"),
+        p(
+          row.assessment?.reviewer
+            ? "Human-approved criterion · automatic assessment by cheap model"
+            : row.reviewer
+              ? "Automatic review · cheap model"
+              : "Human review",
+        ),
         p("Example: " + row.example),
         p(
           row.assessment

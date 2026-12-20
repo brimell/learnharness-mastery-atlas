@@ -2,7 +2,7 @@
 title: Evidence interpretation and assessment
 ---
 
-**Design specification, not implemented workflow.** A future assessment pipeline is intended to extract learner-authored evidence from eligible sources, validate source references and rubric versions, and record specific criterion-level outcomes with provenance. Model interpretation must be constrained to validated structured output; models must not directly decide final mastery scores.
+**Implemented for user-initiated backfill.** For eligible saved native responses, automatic review proposes one criterion and a cited outcome, or abstains. With explicit permission it can instead apply an existing human-approved criterion that has no outcome. The plugin checks the task, rubric reference and learner citation before saving an observation with the original response time. Deterministic rules project the criterion level; the model does not assign a mastery score.
 
 The design distinguishes demonstrated, partial and not-demonstrated outcomes from uncertainty and assistance. Assisted performance must not be credited as independent performance. Contradictory evidence and original timestamps should be preserved. A model’s inability to find evidence does not establish a deficiency.
 
