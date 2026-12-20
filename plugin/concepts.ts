@@ -8,7 +8,7 @@ import {
 import { record } from "../src/application/assessment/response-binding";
 import { tasks } from "../src/application/assessment/local-review";
 import { projectMessages } from "./session-adapter";
-import { conceptFiles } from "./entity-persistence";
+import { conceptFiles } from "./concept-files";
 
 const digest = (value: unknown) =>
   createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -408,7 +408,11 @@ export function registerConcepts(
       };
     const snapshot = { schemaVersion: 1, nodes };
     await files.snapshot(snapshot);
-    return { snapshot, drafting: data.drafting, notice };
+    return {
+      snapshot,
+      drafting: data.drafting,
+      notice: [notice, files.notice].filter(Boolean).join(" "),
+    };
   }
   let timer: ReturnType<typeof setTimeout> | undefined;
   let drafting: AbortController | undefined;

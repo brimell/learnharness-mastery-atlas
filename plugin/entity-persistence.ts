@@ -12,7 +12,7 @@ export function openEntityStore(
   return AtomicJsonEntityStore.open(files(directory, signal), path, tempPath);
 }
 
-function files(
+export function files(
   directory: string,
   signal: AbortSignal,
 ): import("../src/infrastructure/persistence/entity-store").AtomicJsonFileSystem {
@@ -32,6 +32,7 @@ function files(
       await writeFile(path, contents, {
         encoding: "utf8",
         flag: "wx",
+        flush: true,
         mode: 0o600,
         signal,
       });
@@ -73,7 +74,7 @@ export function reviewFile(directory: string, signal: AbortSignal) {
   };
 }
 
-async function replaceJson(fs: ReturnType<typeof files>, path: string, value: unknown) {
+export async function replaceJson(fs: ReturnType<typeof files>, path: string, value: unknown) {
   const tmp = path + "." + randomUUID() + ".tmp";
   try {
     await fs.writeFile(tmp, JSON.stringify(value));
@@ -100,15 +101,4 @@ export function reviewSettings(directory: string, signal: AbortSignal) {
       return humanReview;
     },
   };
-}
-
-import {validateLedger, type Ledger} from '../src/application/assessment/concept-review';
-export function conceptFiles(directory:string,signal:AbortSignal){
- const fs=files(directory,signal);
- const path=join(directory,'concept-checks.json');
- return {
- async load():Promise<Ledger>{const raw=await fs.readFile(path);return raw===null?{schemaVersion:1,rubrics:[],checks:[],drafting:false}:validateLedger(JSON.parse(raw))},
- async save(data:Ledger){await replaceJson(fs,path,validateLedger(data))},
- async snapshot(value:unknown){const output=join(directory,'mastery-snapshot.json');if(await fs.readFile(output)!==JSON.stringify(value))await replaceJson(fs,output,value)}
- };
 }

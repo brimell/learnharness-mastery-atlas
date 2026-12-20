@@ -724,3 +724,43 @@ test("opt-in draft batches use background cheap slot, pause on unsafe skills and
   }
   assert.equal(calls, 2);
 });
+
+test("old checks survive restart and fail closed on linked or damaged archive generations", async (t) => {
+  const { link, unlink } = require("node:fs/promises");
+  const dir = await scratch(t);
+  const session = savedResponse();
+  session.messages[1].timestamp = 2;
+  session.messages[0].timestamp = 1;
+  const start = () =>
+    startBackend(dir, () => ({ propositions: [proposition] }), {
+      getSession: () => session,
+    });
+  const app = start();
+  await app
+    .tools("session")
+    .find((t) => t.name === "mastery_assess_answer")
+    .execute("x", {
+      nodeId: "n_1",
+      rubric: ["Explain", "Apply"],
+      hints: false,
+      revealed: false,
+      skills: [{ skill: "Explain", shown: true, observed: "answer" }],
+    });
+  await app.stop();
+  const index = JSON.parse(
+    await readFile(join(dir, "concept-checks.json"), "utf8"),
+  );
+  assert.equal(index.checks.length, 0);
+  assert.equal(index.archives.length, 1);
+  const next = start();
+  t.after(() => next.stop());
+  const report = () => next.concepts({ action: "report" });
+  assert.equal((await report()).snapshot.nodes[0].lastStudiedAt, 2);
+  const archive = join(dir, index.archives[0]);
+  const copy = join(dir, "link");
+  await link(archive, copy);
+  await assert.rejects(report(), /Unsafe/);
+  await unlink(copy);
+  await writeFile(archive, "partial");
+  await assert.rejects(report(), /damaged/);
+});

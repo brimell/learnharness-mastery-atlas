@@ -2,7 +2,7 @@ import type { PluginBackendContext } from "index";
 import { ConceptReview } from "../src/application/assessment/concept-review";
 import { record } from "../src/application/assessment/response-binding";
 import type { Digest } from "../src/application/assessment/local-review";
-import { conceptFiles } from "./entity-persistence";
+import { conceptFiles } from "./concept-files";
 
 export async function draftBatch(
   ctx: PluginBackendContext,
