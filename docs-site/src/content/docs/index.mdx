@@ -1,0 +1,30 @@
+---
+title: Mastery Atlas
+description: A grounded guide to exploring knowledge, evidence and durable learning.
+template: splash
+hero:
+  tagline: See what is known. Keep evidence honest. Build understanding that lasts.
+  actions:
+    - text: Get started
+      link: ./getting-started/introduction/
+      icon: right-arrow
+    - text: User guide
+      link: ./user-guide/knowledge-graph/
+      icon: open-book
+      variant: minimal
+---
+
+import { Card, CardGrid } from '@astrojs/starlight/components';
+
+Mastery Atlas is an early LearnHarness plugin prototype. **Implemented today:** a read-only browser for host knowledge-graph propositions, backed by a plugin-owned entity snapshot. Assessment and learning-intelligence features described below are design work, not available functionality.
+
+<CardGrid>
+  <Card title="Install and configure" icon="rocket">[Set up the current preview](./getting-started/installation/) and learn what it does—and does not—do.</Card>
+  <Card title="Use the graph browser" icon="puzzle">[Browse propositions](./user-guide/knowledge-graph/), search ideas, and understand unassessed status.</Card>
+  <Card title="Methodology" icon="open-book">Read the [principles](./methodology/principles/) behind evidence-led, relational learning.</Card>
+  <Card title="Develop Atlas" icon="laptop">[Explore architecture and contribution guidance](./development/) for the prototype.</Card>
+</CardGrid>
+
+## Project links
+
+[GitHub repository](https://github.com/brimell/learnharness-mastery-atlas) · [Releases](https://github.com/brimell/learnharness-mastery-atlas/releases) · [Issue tracker](https://github.com/brimell/learnharness-mastery-atlas/issues)

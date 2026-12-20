@@ -8,7 +8,10 @@
     "build:plugin": "node plugin/build.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "npm run build && node --test tests/*.test.cjs",
-    "verify": "npm run typecheck && npm test && npm run build"
+    "verify": "npm run typecheck && npm test && npm run build",
+    "docs:dev": "npm --prefix docs-site run dev",
+    "docs:check": "npm --prefix docs-site run check && npm --prefix docs-site run validate",
+    "docs:build": "npm --prefix docs-site run build"
   },
   "devDependencies": {
     "@types/node": "22.20.7",

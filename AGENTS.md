@@ -58,6 +58,14 @@
 - Never weaken tests or suppress errors merely to obtain passing results.
 - Distinguish software correctness from educational validity.
 
+## Documentation
+
+- Update the public documentation alongside consequential implementation, architectural, security, workflow, or user-facing changes.
+- Keep documentation consistent with the canonical implementation and clearly mark implemented, experimental, and planned functionality.
+- Record consequential architectural decisions in `docs-site/src/content/docs/architecture/decisions/`.
+- Do not publish private learner data, credentials, transcripts, local environment files, or sensitive development artifacts.
+- Run `npm run docs:check` and `npm run docs:build` when documentation changes.
+
 ## Completion
 
 - Keep documentation, architectural decisions and the roadmap consistent with implementation.
