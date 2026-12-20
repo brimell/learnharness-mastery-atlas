@@ -177,12 +177,15 @@ export function history(
       const offset = i.offset ?? 0;
       if (typeof offset !== "number" || !Number.isSafeInteger(offset) || offset < 0)
         throw Error("Invalid task offset");
-      const reviewed = new Set(matching.map(a => a.digest));
+      const reviewed = new Map(matching.map(a => [a.digest, a]));
       const pending = [];
       let next = offset;
       while (next < candidates.length && pending.length < 5) {
         const candidate = candidates[next++]!;
-        if (!reviewed.has(candidate.digest)) pending.push(candidate);
+        const scope = reviewed.get(candidate.digest);
+        if (scope && (i.includeApproved !== true || scope.assessment || scope.reviewer ||
+            scope.messageId !== candidate.source.messageId)) continue;
+        pending.push({ candidate, scope });
       }
       const result = await automaticReview(ctx, entity, session, pending, digest);
       if (result.missingModel) return { missingModel: true };
@@ -192,7 +195,14 @@ export function history(
         if (!fresh || digest(fresh) !== digest(session) || !concept ||
             concept.name !== entity.title || concept.statement !== entity.description)
           throw Error("Selection changed during review");
-        await file.save([...rows, ...result.rows]);
+        const updates = new Map<Approval, Approval>();
+        const additions: Approval[] = [];
+        for (const row of result.rows) {
+          const prior = reviewed.get(row.digest);
+          if (prior) updates.set(prior, row);
+          else additions.push(row);
+        }
+        await file.save([...rows.map(row => updates.get(row) ?? row), ...additions]);
       }
       return { saved: result.rows.length, failed: result.failed,
         skipped: pending.length - result.rows.length - result.failed,
