@@ -9,6 +9,8 @@ const leaseMs = 60_000;
 const maxMessages = 2_000;
 const identifier = /^[^\u0000-\u001f]{1,512}$/u;
 
+export class ReviewRevisionChangedError extends Error {}
+
 export interface HistoricalSessionRequest {
   /** Change when the authoritative set of approvals or active rubrics changes. */
   reviewRevision: string;
@@ -285,6 +287,7 @@ export class HistoricalDiscovery {
       } catch (error) {
         signal?.throwIfAborted();
         if (error instanceof UnsupportedHostOperationError) await this.jobs.failJob(lease, "unsupported");
+        else if (error instanceof ReviewRevisionChangedError) await this.jobs.failJob(lease, "invalid_input");
         else if (job.attemptCount >= job.maxAttempts) await this.jobs.failJob(lease, "discovery");
         else {
           // Equal jitter keeps a minimum wait while spreading retries after a shared outage.
