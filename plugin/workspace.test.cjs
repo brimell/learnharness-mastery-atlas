@@ -105,13 +105,33 @@ async function smoke(activate) {
     }
     await click("Test concept");
     await click("Explore history");
+    const [from, to] = document.querySelectorAll('input[type="date"]');
+    from.value = "2026-12-10";
+    to.value = "2026-12-01";
     await click("Preview by session");
+    if (
+      document.activeElement !== to ||
+      document.querySelector(".atlas-session")
+    )
+      throw Error("Invalid range accepted");
+    await click("Clear dates");
+    if (from.value || to.value) throw Error("Dates not reset");
+    await click("Preview by session");
+    const panel = document.querySelector(".mastery-atlas");
+    panel.style.width = "280px";
+    if (panel.scrollWidth > panel.clientWidth)
+      throw Error("Narrow layout overflow");
+    panel.style.width = "";
     await click("Review tasks");
     document.querySelector("summary").click();
     for (const field of document.querySelectorAll("details input")) {
       field.value = "Example";
       field.checked = true;
     }
+    await click("Hide tasks");
+    if (document.querySelector("summary").getClientRects().length)
+      throw Error("Tasks still visible");
+    await click("Review tasks");
     await click("Approve scope");
     if (!document.body.textContent.includes("Check proposal"))
       throw Error("No proposal form");
@@ -141,7 +161,9 @@ test(
     const path = join(dir, "test.html");
     writeFileSync(
       path,
-      '<!doctype html><body><script type="module">import {activate} from "data:text/javascript;base64,' +
+      "<!doctype html><style>:root{--foreground:#222;--background:white;--border:#aaa}" +
+        readFileSync(join(__dirname, "../dist/styles.css"), "utf8") +
+        '</style><body><script type="module">import {activate} from "data:text/javascript;base64,' +
         bundle +
         '";await (' +
         smoke.toString() +
@@ -160,6 +182,6 @@ test(
       ],
       { encoding: "utf8", timeout: 20000, stdio: ["ignore", "pipe", "pipe"] },
     );
-    assert.match(output.slice(0, 300), /<body>ATLAS_OK<\/body>/);
+    assert.match(output.slice(-300), /<body>ATLAS_OK<\/body>/);
   },
 );
