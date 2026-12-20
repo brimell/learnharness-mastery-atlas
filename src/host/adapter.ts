@@ -3,7 +3,10 @@ export interface HostCapabilities {
   tutorTools: boolean; events: boolean; dataDirectory: boolean;
 }
 export interface GraphQuery { cursor?: string; limit?: number }
-export interface HostGraphEntity { id: string; title: string; description: string; topicId: string; updatedAt: number }
+export interface HostGraphEntity {
+  id: string; title: string; description: string; topicId?: string; aliases?: string[];
+  createdAt?: number; updatedAt?: number;
+}
 export interface SessionQuery { cursor?: string; limit?: number; fromTimestamp?: number; toTimestamp?: number }
 export interface SessionSummary { id: string; updatedAt: number }
 export interface HostMessage { id: string; author: "learner" | "tutor" | "system"; text: string; timestamp: number }

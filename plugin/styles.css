@@ -1,0 +1,44 @@
+.mastery-atlas {
+  max-width: 68rem;
+  margin: auto;
+  padding: 1.25rem;
+  color: var(--foreground);
+}
+.mastery-atlas section {
+  margin-block: 1rem;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: .75rem;
+  overflow-wrap: anywhere;
+}
+.mastery-atlas label {
+  display: grid;
+  gap: .35rem;
+  margin-block: .75rem;
+}
+.mastery-atlas ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: .35rem;
+  padding: 0;
+  list-style: none;
+}
+.mastery-atlas input,
+.mastery-atlas li button,
+.mastery-atlas section > div > button {
+  color: inherit;
+  background: var(--background);
+  border: 1px solid var(--border);
+  border-radius: .35rem;
+  padding: .45rem .65rem;
+}
+.mastery-atlas li button {
+  width: 100%;
+  text-align: start;
+}
+.mastery-atlas button[aria-pressed="true"] {
+  border-color: currentColor;
+  font-weight: 600;
+}
+.mastery-atlas button + button { margin-inline-start: .5rem; }
+.mastery-atlas section p { white-space: pre-wrap; }

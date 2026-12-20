@@ -4,7 +4,7 @@ export type EntityKind = "node" | "relationship" | "conceptual_group" | "topic_s
 export type EntityOrigin = "host" | "tutor_inferred" | "model_inferred" | "user";
 export interface AssessableEntity {
   id: string; kind: EntityKind; hostId?: string; title: string; description: string;
-  topicId: string; contentHash: string; version: number; origin: EntityOrigin;
+  topicId?: string; aliases?: string[]; contentHash: string; version: number; origin: EntityOrigin;
   createdAt: number; updatedAt: number; archivedAt?: number;
 }
 export interface RubricItem {
