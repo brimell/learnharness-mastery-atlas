@@ -3,7 +3,7 @@ import type { BackgroundJob, HistoricalDiscoveryResult, JobFailure, JobProgress,
 const jobTypes = ["graph_sync", "rubric_generation", "live_assessment", "historical_assessment",
   "projection_rebuild", "deficiency_diagnosis", "recommendation_generation", "maintenance", "historical_discovery"];
 const jobStatuses = ["pending", "running", "retry_wait", "completed", "failed", "cancelled"];
-const jobFailures = ["network", "rate_limit", "invalid_model_output", "permission", "unsupported", "persistence", "invalid_input"];
+const jobFailures = ["network", "rate_limit", "invalid_model_output", "permission", "unsupported", "persistence", "invalid_input", "discovery"];
 const identifierPattern = /^[^\u0000-\u001f]{1,512}$/u;
 
 function isIdentifier(value: unknown): value is string {

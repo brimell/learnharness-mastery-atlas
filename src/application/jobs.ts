@@ -15,7 +15,7 @@ export type JobType = "graph_sync" | "rubric_generation" | "live_assessment" | "
 export type JobStatus = "pending" | "running" | "retry_wait" | "completed" | "failed" | "cancelled";
 
 export type JobFailure = "network" | "rate_limit" | "invalid_model_output" | "permission"
-  | "unsupported" | "persistence" | "invalid_input";
+  | "unsupported" | "persistence" | "invalid_input" | "discovery";
 
 export interface JobProgress {
   processed: number;
