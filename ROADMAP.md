@@ -10,7 +10,7 @@
 - [ ] Extend persistence to all required records, ordered migrations, transactions, deletion/export, and host-backed filesystem verification; verify code-only updates preserve plugin data and configuration.
 - [x] Cover graph lifecycle and session reads with mock LearnHarness contexts.
 - [x] Connect the LearnHarness 0.9.2 proposition adapter to the entity store; browse active entities after startup/on-demand reconciliation.
-- [x] Add the SDK-backed session reader prototype for summary discovery and on-demand plain-text message lookup; it is not yet wired into assessment jobs.
+- [x] Add the SDK-backed session reader prototype for summary discovery and on-demand plain-text message lookup; used for local review and discovery, not assessment jobs.
 - [x] Add provenance-aware extraction prototypes for built-in question answers and native practice-thinking text from unambiguous saved records; cover with mock SDK fixtures.
 - [x] Add a conservative eligibility gate for projected session sources; verify native selections against the bound call and saved display snapshot, keep selections separate from quotes, and default assistance to unknown.
 - [ ] Verify native answer and practice records against real saved desktop sessions.
@@ -25,7 +25,8 @@
 - [ ] Build rubric generation, source validation, evidence persistence, and projection rebuild vertical slice.
 - [x] Implement experimental concept-selective historical discovery: a bounded dry run for one active concept, separately reviewed task scopes, and session-grouped previews with individual concept or whole-session selection, deduplicated cancellable session jobs, and restart recovery and transcript-free checkpoints.
 - [ ] Implement idempotent historical backfill with dry-run, checkpoints, cancellation and recovery (select individual concepts to backfill).
-- [ ] Add tutor tools and useful UI.
+- [x] Connect concept browsing, native task review, durable local scopes, hypothetical proposal checks, session previews and manually run discovery jobs to desktop controls (mock SDK and browser verification only).
+- [ ] Add tutor tools and assessment UI for validated evidence and learner profiles.
 - [ ] Add diagnosis, relationship assessment, retention scheduling and recommendation ranking.
 - [ ] Add methodology research, evaluation corpus, privacy and operational documentation.
 - [x] Add release manifest/version checks, deterministic ZIP packaging and bounded archive preflight, release workflow, and publication documentation. Local checks are not an official catalogue validator.
@@ -34,7 +35,7 @@
 
 ## Status distinctions
 
-**Implemented in source:** read-only graph browser preview; experimental deterministic evidence validation, graph reconciliation, mastery projection, source eligibility, session-projection, and atomic JSON entity/job-store primitives; release scripts and workflow. The session/assessment and job-store work remains experimental and is not a complete assessment workflow.
+**Implemented in source:** graph browser, historical discovery, local review and job controls; experimental deterministic evidence validation, graph reconciliation, mastery projection, source eligibility, session-projection, and atomic JSON entity/job-store primitives; release scripts and workflow. The session/assessment and job-store work remains experimental and is not a complete assessment workflow.
 
 **Verified locally:** formatting, linting, type checking, host-independent tests, public SDK-targeted compilation, and synthetic release-archive validation (see release documentation and CI); official catalogue acceptance is not verifiable locally.
 

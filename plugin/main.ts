@@ -1,13 +1,9 @@
 import type { PluginFrontendContext } from "index";
 import type { GraphIdea } from "./backend";
 
-const pageSize = 30;
+import { element, workspace } from "./workspace";
 
-function element<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
-  if (text !== undefined) node.textContent = text;
-  return node;
-}
+const pageSize = 30;
 
 function mount(root: HTMLElement, signal: AbortSignal, ctx: PluginFrontendContext): () => void {
   const panel = element("div");
@@ -28,11 +24,13 @@ function mount(root: HTMLElement, signal: AbortSignal, ctx: PluginFrontendContex
   pager.append(previous, next);
   const refreshSlot = element("div");
   browse.append(element("h2", "1. Browse concepts"), label, refreshSlot, status, list, pager);
-  panel.append(element("p", "Explore concepts from your LearnHarness graph. A graph concept is not evidence of what you know."), browse, detail);
+  const browser = element("div");
+  browser.append(element("p", "Explore concepts from your LearnHarness graph. A graph concept is not evidence of what you know."), browse, detail);
   root.append(panel);
 
   let ideas: GraphIdea[] = [];
   let selected: string | undefined;
+  const explore = workspace(ctx, signal, panel, browser, () => ideas.find(i => i.id === selected));
   let page = 0;
   let loading = false;
   let error = false;
@@ -44,7 +42,7 @@ function mount(root: HTMLElement, signal: AbortSignal, ctx: PluginFrontendContex
       detail.append(element("p", "Choose a concept to see its source statement."));
       return;
     }
-    detail.append(element("h3", idea.name), element("p", idea.statement), element("p", "Unassessed — this view does not collect learner evidence."));
+    detail.append(element("h3", idea.name), element("p", idea.statement), element("p", "Unassessed — discovery is not evidence."), explore());
   }
   function renderList(): void {
     const query = search.value.trim().toLowerCase();
@@ -61,6 +59,7 @@ function mount(root: HTMLElement, signal: AbortSignal, ctx: PluginFrontendContex
         list.querySelector('[aria-pressed="true"]')?.setAttribute("aria-pressed", "false");
         button.setAttribute("aria-pressed", "true");
         renderDetail();
+        detail.scrollIntoView({ block: "nearest" });
       });
       row.append(button);
       return row;

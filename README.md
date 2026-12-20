@@ -1,8 +1,8 @@
 # Mastery Atlas
 
-Mastery Atlas is an **experimental LearnHarness plugin prototype**. Its current shipped UI is a read-only browser for graph propositions; the graph is a source of ideas, not evidence that a learner knows them. The repository also contains host-independent prototypes for evidence validation, graph reconciliation, a mastery projection, and atomic JSON entity and job persistence. Those domain prototypes are not yet connected into a complete assessment workflow.
+Mastery Atlas is an **experimental LearnHarness plugin**. Browse graph concepts, review saved native tasks, preview citation checks and run local historical discovery. A match is not evidence of mastery. See the [workflow guide](docs-site/src/content/docs/user-guide/retrospective-assessment.md).
 
-No model calls are made by the current graph-browser view. It does not read transcripts or send data over the network. The graph preview caches reconciled propositions as plugin-owned JSON. It does not run job workers or store assessment records. No credentials are required or included. This plugin is trusted local code, not sandboxed; install only code you trust.
+**Concepts → Explore history → Preview by session → Review tasks.** Approve an elicited criterion, preview again, then queue a selection. **Reviews** manages approvals. **Jobs** runs one due session at a time, shows checkpoints and allows cancellation. No automatic assessment or model calls.
 
 **Read the [Mastery Atlas documentation](https://brimell.github.io/learnharness-mastery-atlas/)** for setup, methodology, architecture and project status.
 
@@ -18,7 +18,7 @@ No model calls are made by the current graph-browser view. It does not read tran
 - Plugin API: v1
 - Build and type target: LearnHarness 0.9.2, public plugin SDK 1.0.0
 - Minimum LearnHarness version in the manifest: 0.9.2
-- The current frontend provides a sidebar action and graph-browser view. The backend reads graph propositions and returns display fields.
+- The current frontend provides a sidebar action and Concepts, History, Reviews and Jobs screens. Set `CHROME_BIN` to the Chrome executable to include the browser smoke test in `node --test plugin/*.test.cjs`.
 - Desktop activation, lifecycle behavior, and packaged install/update have **not** been verified in a disposable LearnHarness profile.
 
 See [ROADMAP.md](ROADMAP.md) for project status and the [host integration matrix](https://brimell.github.io/learnharness-mastery-atlas/development/host-integration/) for the capability boundary.
@@ -54,7 +54,7 @@ There are currently no plugin settings or model configuration. The graph preview
 
 ## Privacy and permissions
 
-LearnHarness plugins run as trusted local code rather than in a sandbox. The implementation currently declares no extra permissions and performs no model inference or external network calls. It reads the host's documented graph projection through the plugin API. It does not read chat transcripts. The graph browser reads the reconciled proposition cache. The experimental session reader is not used by the preview. The repository does not contain credentials, private configuration, real transcripts, or local databases.
+LearnHarness plugins are trusted local code. History previews, task review and discovery jobs read saved sessions on demand, not at startup. No network or model is used. Plugin-owned JSON stores graph data, job metadata/counts and local approvals (source identifiers, fingerprints, reviewer-written criteria and examples). Do not paste private responses into rubric fields. Proposal citations and what-if projections are not persisted.
 
 Any future transcript analysis, model use, network activity, or persistent evidence collection must be explicitly documented and reviewed before release. Do not infer learner mastery from graph presence or from missing evidence.
 
