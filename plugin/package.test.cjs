@@ -52,7 +52,7 @@ const idea = {
 const createdAt = "2026-01-01T00:00:00.000Z";
 const proposition = { ...idea, createdAt, provenance: ["not stored"] };
 
-function startBackend(dataDirectory, graph, sessions = {}) {
+function startBackend(dataDirectory, graph, sessions = {}, inference) {
   const controller = new AbortController();
   const handlers = new Map();
   const cleanups = [];
@@ -60,6 +60,7 @@ function startBackend(dataDirectory, graph, sessions = {}) {
     dataDirectory,
     signal: controller.signal,
     learning: { graph, ...sessions },
+    inference,
     handle: (name, handler) => {
       handlers.set(name, handler);
       return () => handlers.delete(name);
@@ -241,44 +242,8 @@ test("a malformed or aborted scan cannot commit a partial result", async (t) => 
 
 test("packaged history binds approvals, fences stale previews and recovers queued sessions without storing transcripts", async (t) => {
   const dir = await scratch(t);
+  const session = savedResponse();
   const timestamp = Date.parse(createdAt);
-  const session = {
-    id: "session",
-    updatedAt: createdAt,
-    messages: [
-      {
-        id: "pose",
-        role: "assistant",
-        stopReason: "toolUse",
-        timestamp,
-        content: [
-          {
-            type: "toolCall",
-            name: "recall",
-            id: "call",
-            arguments: { question: "Private prompt", correctAnswer: "Because" },
-          },
-        ],
-      },
-      {
-        id: "answer",
-        role: "toolResult",
-        toolName: "recall",
-        toolCallId: "call",
-        isError: false,
-        timestamp: timestamp + 1,
-        content: [],
-        details: {
-          kind: "explain",
-          questionText: "Private prompt",
-          answers: [],
-          dontKnow: false,
-          answeredAt: createdAt,
-          text: "Private answer",
-        },
-      },
-    ],
-  };
   let reads = 0;
   const start = () =>
     startBackend(dir, () => ({ propositions: [proposition] }), {
@@ -393,4 +358,108 @@ test("packaged history binds approvals, fences stale previews and recovers queue
       await readFile(join(dir, file), "utf8"),
       /Private answer|Private prompt/,
     );
+});
+
+function savedResponse() {
+  const timestamp = Date.parse(createdAt);
+  const session = {
+    id: "session",
+    updatedAt: createdAt,
+    messages: [
+      {
+        id: "pose",
+        role: "assistant",
+        stopReason: "toolUse",
+        timestamp,
+        content: [
+          {
+            type: "toolCall",
+            name: "recall",
+            id: "call",
+            arguments: { question: "Private prompt", correctAnswer: "Because" },
+          },
+        ],
+      },
+      {
+        id: "answer",
+        role: "toolResult",
+        toolName: "recall",
+        toolCallId: "call",
+        isError: false,
+        timestamp: timestamp + 1,
+        content: [],
+        details: {
+          kind: "explain",
+          questionText: "Private prompt",
+          answers: [],
+          dontKnow: false,
+          answeredAt: createdAt,
+          text: "Private answer",
+        },
+      },
+    ],
+  };
+  return session;
+}
+
+test("automatic review uses only the cheap slot, checks citations and saves once", async (t) => {
+  const dir = await scratch(t);
+  const session = savedResponse();
+  const model = { provider: "configured", id: "budget" };
+  let cheap = null;
+  let calls = 0;
+  const answer = {
+    criterion: "Explain cause",
+    example: "A causal explanation",
+    dimension: "conceptual",
+    outcome: "partial",
+    citation: { kind: "quote", channel: "text", quote: "fabricated" },
+  };
+  const backend = startBackend(
+    dir,
+    () => ({ propositions: [proposition] }),
+    { listSessions: () => [session], getSession: () => session },
+    {
+      catalog: async () => ({ slots: { cheap } }),
+      complete: async (request) => {
+        calls++;
+        assert.deepEqual(request.model, model);
+        assert.equal(request.purpose, "user");
+        assert.match(request.context.messages[0].content, /Private answer/);
+        return {
+          stopReason: "stop",
+          content: [{ type: "text", text: JSON.stringify(answer) }],
+        };
+      },
+    },
+  );
+  t.after(() => backend.stop());
+  await backend.list(null);
+  const { token } = await backend.history({
+    action: "preview",
+    sessionId: session.id,
+  });
+  const run = () =>
+    backend.history({
+      action: "automatic",
+      token,
+      sessionId: session.id,
+      concept: idea.id,
+    });
+  assert.equal((await run()).missingModel, true);
+  assert.equal(calls, 0);
+  cheap = { model };
+  assert.equal((await run()).failed, 1);
+  answer.citation.quote = "Private answer";
+  answer.outcome = "indeterminate";
+  assert.equal((await run()).failed, 1);
+  answer.outcome = "partial";
+  assert.equal((await run()).saved, 1);
+  assert.equal((await run()).saved, 0);
+  assert.equal(calls, 3);
+  const [row] = await backend.history({ action: "reviews" });
+  assert.equal(row.reviewer, "cheap-v1");
+  assert.equal(row.assessment.assistance, "unknown");
+  assert.equal(row.assessment.timestamp, Date.parse(createdAt) + 1);
+  assert.doesNotMatch(JSON.stringify(row), /Private/);
 });

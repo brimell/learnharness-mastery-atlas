@@ -1,9 +1,11 @@
+import { automaticReview } from "./automatic-review";
 import { createHash, randomUUID } from "node:crypto";
 import type { PluginBackendContext } from "index";
 import {
   tasks,
   catalog,
   validApproval,
+  assessedApproval,
   checkProposal,
   reviewedLevel,
   type Approval,
@@ -137,7 +139,7 @@ export function history(
         signal,
       );
     }
-    if (!["tasks", "approve", "check", "assess"].includes(String(i.action)))
+    if (!["automatic", "tasks", "approve", "check", "assess"].includes(String(i.action)))
       throw Error("Unknown history operation");
     const seen = plan?.page.sessions.find((s) => s.sessionId === i.sessionId);
     if (!seen || seen.result.outcome !== "scanned" || i.token !== plan?.token)
@@ -166,6 +168,31 @@ export function history(
         a.entityId === entity.id &&
         a.version === entity.version,
     );
+    if (i.action === "automatic") {
+      const offset = i.offset ?? 0;
+      if (typeof offset !== "number" || !Number.isSafeInteger(offset) || offset < 0)
+        throw Error("Invalid task offset");
+      const reviewed = new Set(matching.map(a => a.digest));
+      const pending = [];
+      let next = offset;
+      while (next < candidates.length && pending.length < 5) {
+        const candidate = candidates[next++]!;
+        if (!reviewed.has(candidate.digest)) pending.push(candidate);
+      }
+      const result = await automaticReview(ctx, entity, session, pending, digest);
+      if (result.missingModel) return { missingModel: true };
+      if (result.rows.length) {
+        const fresh = await reader.getSession(session.id);
+        const concept = ctx.learning.graph().propositions.find(p => p.id === entity.hostId);
+        if (!fresh || digest(fresh) !== digest(session) || !concept ||
+            concept.name !== entity.title || concept.statement !== entity.description)
+          throw Error("Selection changed during review");
+        await file.save([...rows, ...result.rows]);
+      }
+      return { saved: result.rows.length, failed: result.failed,
+        skipped: pending.length - result.rows.length - result.failed,
+        next: next < candidates.length ? next : null };
+    }
     if (i.action === "tasks")
       return {
         version: entity.version,
@@ -187,15 +214,7 @@ export function history(
       const checked = checkProposal(session, prior, i, digest);
       if (i.action === "check") return checked;
       if (prior.assessment || i.confirm !== true) throw Error("Confirm a new assessment");
-      const updated = {
-        ...prior,
-        assessment: {
-          ...checked.observation,
-          citationDigest: digest([checked.proposal.targets[0]!.citations, checked.support,
-            checked.assistance === "unknown" ? null : record(i.support)?.quote]),
-        },
-      };
-      if (!validApproval(updated)) throw Error("Invalid assessment");
+      const updated = assessedApproval(prior, checked, digest, record(i.support)?.quote);
       await file.save(rows.map((row) => row === prior ? updated : row));
       return reviewedLevel(updated);
     }
