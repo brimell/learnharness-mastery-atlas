@@ -1,7 +1,7 @@
 {
   "id": "learnharness-mastery-atlas",
   "name": "Mastery Atlas",
-  "description": "Browse concepts, review saved tasks and run local historical discovery.",
+  "description": "Backfill mastery from a session or concept by reviewing saved responses.",
   "version": "0.1.0",
   "apiVersion": 1,
   "minAppVersion": "0.9.2",

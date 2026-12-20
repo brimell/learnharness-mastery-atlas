@@ -1,9 +1,9 @@
 ---
 title: Knowledge graph browser
-description: Browse graph propositions in the implemented preview.
+description: Browse graph propositions in Mastery Atlas.
 ---
 
-**Implemented preview.** Open Mastery Atlas from the LearnHarness sidebar to browse graph ideas. Search matches names, statements and aliases. Results are paginated; **Refresh concepts** rereads the graph. Selecting an idea shows the source statement as plain text and marks it unassessed.
+Open Mastery Atlas from the LearnHarness sidebar to browse graph ideas. Search matches names, statements and aliases. Results are paginated; **Refresh concepts** rereads the graph. Selecting an idea shows the source statement as plain text and enables **Backfill mastery from selection**.
 
 The backend reconciles on activation, view open and manual refresh. Concurrent syncs within one activation share a request. Failed refreshes retain already-loaded results. A whole graph projection—not a paged change feed—is supplied by the SDK.
 

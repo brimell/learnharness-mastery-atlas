@@ -1,6 +1,12 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { mkdtemp, readFile, readdir, rm } = require("node:fs/promises");
+const {
+  mkdtemp,
+  readFile,
+  readdir,
+  rm,
+  writeFile,
+} = require("node:fs/promises");
 const { tmpdir } = require("node:os");
 const { join } = require("node:path");
 const dist = join(__dirname, "../dist");
@@ -276,8 +282,12 @@ test("packaged history binds approvals, fences stale previews and recovers queue
   let reads = 0;
   const start = () =>
     startBackend(dir, () => ({ propositions: [proposition] }), {
-      listSessions: () => [session],
-      getSession: () => {
+      listSessions: () => [
+        session,
+        { id: "other", updatedAt: createdAt, title: "Other" },
+      ],
+      getSession: (id) => {
+        if (id !== session.id) return null;
         reads++;
         return session;
       },
@@ -286,7 +296,14 @@ test("packaged history binds approvals, fences stale previews and recovers queue
   await first.list(null);
   assert.equal(reads, 0);
   const call = first.history;
-  const preview = await call({ action: "preview", concept: idea.id });
+  const summaries = await call({ action: "sessions" });
+  assert.equal(summaries.find((s) => s.id === "other").title, "Other");
+  assert.equal(reads, 0);
+  const preview = await call({ action: "preview", sessionId: session.id });
+  assert.deepEqual(
+    preview.page.sessions.map((s) => s.sessionId),
+    [session.id],
+  );
   assert.equal(preview.page.sessions[0].result.deferred, 1);
   const base = {
     token: preview.token,
@@ -305,17 +322,29 @@ test("packaged history binds approvals, fences stale previews and recovers queue
   await assert.rejects(call({ ...review, action: "approve" }));
   await call({ ...review, action: "approve", confirm: true });
   await assert.rejects(call({ ...base, action: "enqueue" }));
+  const path = join(dir, "reviews.json");
+  const snapshot = JSON.parse(await readFile(path, "utf8"));
+  await writeFile(path, JSON.stringify({ ...snapshot, schemaVersion: 1 }));
   const [approval] = await call({ action: "reviews" });
-  const checked = await call({
+  const proposal = {
     ...review,
     action: "check",
     approval: approval.createdAt,
     level: "unknown",
     outcome: "partial",
     citation: { kind: "quote", channel: "text", quote: "Private answer" },
-  });
+  };
+  const checked = await call(proposal);
   assert.equal(checked.proposal.decision, "provenance-checked");
-  const grouped = await call({ action: "preview" });
+  const save = { ...proposal, action: "assess", confirm: true };
+  await assert.rejects(call({ ...save, confirm: false }));
+  await assert.rejects(call({ ...save, citation: {} }));
+  await assert.rejects(call({ ...save, level: "independent" }));
+  await assert.rejects(call({ ...save, outcome: "indeterminate" }));
+  assert.equal(await call(save), "partial");
+  assert.equal(JSON.parse(await readFile(path, "utf8")).schemaVersion, 2);
+  await assert.rejects(call(save));
+  const grouped = await call({ action: "preview", sessionId: session.id });
   const [concept] = grouped.page.sessions[0].concepts;
   assert.equal(concept.conceptId, "node:n_1");
   const selection = [
@@ -332,15 +361,29 @@ test("packaged history binds approvals, fences stale previews and recovers queue
   const result = await second.history({ action: "run" });
   assert.equal(result.discoveryResult.concepts["node:n_1"].matched, 1);
   session.updatedAt = new Date(timestamp + 1000).toISOString();
-  const pending = await second.history({ action: "preview", concept: idea.id });
+  const pending = await second.history({
+    action: "preview",
+    concept: idea.id,
+    sessionId: session.id,
+  });
   await second.history({ action: "enqueue", token: pending.token });
-  await second.history({ action: "revoke", key: approval.key });
+  const [saved] = await second.history({ action: "reviews" });
+  assert.equal(saved.level, "partial");
+  assert.equal(
+    saved.assessment.timestamp,
+    checked.proposal.source.originalTimestamp,
+  );
+  await second.history({ action: "revoke", key: saved.key });
   const stale = await second.history({ action: "run" });
   assert.equal(stale.status, "failed");
   assert.equal(stale.lastError, "invalid_input");
   assert.equal(stale.attemptCount, 1);
   assert.equal(stale.discoveryResult, undefined);
-  const next = await second.history({ action: "preview", concept: idea.id });
+  const next = await second.history({
+    action: "preview",
+    concept: idea.id,
+    sessionId: session.id,
+  });
   const [job] = await second.history({ action: "enqueue", token: next.token });
   assert.ok(await second.history({ action: "cancel", id: job.id }));
   assert.equal(await second.history({ action: "run" }), null);

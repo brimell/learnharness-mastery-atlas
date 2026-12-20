@@ -5,12 +5,13 @@ import {
   dimensions,
   type Approval,
   type checkProposal,
+  reviewedLevel,
 } from "../src/application/assessment/local-review";
 import type {
   HistoricalSessionPreview,
   HistoricalDiscoveryPreview,
-  HistoricalSessionSelection,
 } from "../src/application/backfill/historical-discovery";
+import type { SessionSummary } from "../src/host/adapter";
 import type { BackgroundJob } from "../src/application/jobs";
 
 export function element<K extends keyof HTMLElementTagNameMap>(
@@ -51,14 +52,14 @@ export function workspace(
   signal: AbortSignal,
   panel: HTMLElement,
   browser: HTMLElement,
-  selected: () => GraphIdea | undefined,
+  ideas: () => GraphIdea[],
 ) {
   const nav = element("nav");
   nav.setAttribute("aria-label", "Mastery Atlas");
   const status = p("");
   status.setAttribute("role", "status");
   const view = element("div");
-  panel.append(nav, status, browser, view);
+  panel.append(element("h2", "Backfill mastery"), nav, status, browser, view);
   let generation = 0;
   let busy = false;
   function button(
@@ -105,21 +106,34 @@ export function workspace(
     for (const tab of Array.from(nav.children))
       tab.setAttribute("aria-pressed", String(tab.textContent === name));
   }
-  function history() {
-    open("History");
-    const idea = selected();
+  function backfill(idea?: GraphIdea, session?: SessionSummary) {
     const from = input("date"),
       to = input("date");
-    const results = element("div");
-    const controls = element("section");
-    controls.className = "atlas-discovery";
-    results.className = "atlas-results";
-    const scope = p(
-      idea
-        ? "Selected concept: "
-        : "Choose a concept in Concepts to review tasks.",
+    const start = button(
+      "Backfill mastery from selection",
+      async () => {
+        if (!idea && !session) return;
+        if (!from.reportValidity() || !to.reportValidity()) return;
+        if (from.valueAsNumber > to.valueAsNumber) {
+          status.textContent = "Choose an end date on or after the start date.";
+          to.focus();
+          return;
+        }
+        await history(idea, session, {
+          ...(from.value
+            ? { from: new Date(from.value + "T00:00:00").getTime() }
+            : {}),
+          ...(to.value
+            ? { to: new Date(to.value + "T23:59:59.999").getTime() }
+            : {}),
+        });
+      },
+      "Could not load this selection. Refresh and try again.",
     );
-    if (idea) scope.append(element("strong", idea.name));
+    start.className = "atlas-primary";
+    start.disabled = !idea && !session;
+    if (!idea) return start;
+    const options = element("details");
     const dates = element("div");
     dates.className = "atlas-dates";
     dates.append(
@@ -130,45 +144,90 @@ export function workspace(
         from.focus();
       }),
     );
-    const actions = element("div");
-    actions.className = "atlas-actions";
-    controls.append(
-      element("h2", "Historical discovery"),
-      scope,
-      p(
-        "Preview up to five saved sessions locally without saving changes. Only approved tasks count as matches.",
-      ),
-      dates,
-      actions,
+    options.append(element("summary", "Filter sessions by date"), dates);
+    const controls = element("div");
+    controls.append(options, start);
+    return controls;
+  }
+  async function sessions() {
+    open("Sessions");
+    const rows = await call<SessionSummary[]>("sessions");
+    if (!rows.length) {
+      view.append(p("No saved sessions yet."));
+      return;
+    }
+    const search = input("search");
+    const picker = element("select");
+    const action = element("div");
+    function update() {
+      action.replaceChildren(
+        backfill(
+          undefined,
+          rows.find((row) => row.id === picker.value),
+        ),
+      );
+    }
+    function filter() {
+      const query = search.value.trim().toLowerCase();
+      const matches = rows.filter((row) =>
+        [row.title, row.id].some((text) => text?.toLowerCase().includes(query)),
+      );
+      picker.replaceChildren(
+        new Option(
+          matches.length ? "Choose a session" : "No matching sessions",
+          "",
+        ),
+      );
+      for (const row of matches)
+        picker.append(
+          new Option(`${row.title || row.id} · ${date(row.updatedAt)}`, row.id),
+        );
+      picker.disabled = !matches.length;
+      update();
+    }
+    search.oninput = filter;
+    picker.onchange = update;
+    filter();
+    view.append(
+      label("Search sessions", search),
+      label("Saved session", picker),
+      action,
     );
-    view.append(controls, results);
-    const bounds = () => ({
-      ...(!from.value
-        ? {}
-        : { from: new Date(from.value + "T00:00:00").getTime() }),
-      ...(!to.value
-        ? {}
-        : { to: new Date(to.value + "T23:59:59.999").getTime() }),
-    });
-    async function preview(filters: Record<string, unknown>, cursor?: string) {
+  }
+  async function history(
+    idea: GraphIdea | undefined,
+    selected: SessionSummary | undefined,
+    bounds: { from?: number; to?: number },
+  ) {
+    const filters = idea
+      ? { concept: idea.id, ...bounds }
+      : { sessionId: selected!.id };
+    async function preview(cursor?: string) {
       const { token, page } = await call<{
         token: string;
         page: HistoricalSessionPreview | HistoricalDiscoveryPreview;
       }>("preview", { ...filters, ...(cursor ? { cursor } : {}) });
-      const heading = element(
-        "h2",
-        "conceptId" in page ? "Concept dry run" : "Sessions",
+      open("Backfill");
+      const results = element("div");
+      results.className = "atlas-results";
+      view.append(
+        button("Change selection", () =>
+          idea ? open("Concepts") : sessions(),
+        ),
+        element("h2", idea?.name ?? selected?.title ?? selected!.id),
+        results,
       );
-      heading.append(element("span", String(page.sessions.length)));
-      results.replaceChildren(heading);
       if (!page.sessions.length) {
-        results.append(p("No saved sessions in this range."));
+        results.append(p("No saved sessions found."));
         return;
       }
-      const choices: {
-        box: HTMLInputElement;
-        value: HistoricalSessionSelection;
-      }[] = [];
+      results.append(
+        p(
+          idea
+            ? "Review saved tasks that test this concept. Only confirmed outcomes are saved."
+            : "Choose the concept tested by a task, then review the response.",
+        ),
+      );
       for (const session of page.sessions) {
         const card = element("section");
         results.append(card);
@@ -180,7 +239,7 @@ export function workspace(
           timeStyle: "short",
         });
         identity.append(
-          element("h3", "Updated " + updated),
+          element("h3", selected?.title || "Updated " + updated),
           element("code", session.sessionId),
         );
         row.append(identity);
@@ -198,176 +257,184 @@ export function workspace(
           stats.append(stat);
         }
         row.append(stats);
-        if ("concepts" in session) {
-          function choice(text: string, value: HistoricalSessionSelection) {
-            const box = input("checkbox");
-            choices.push({ box, value });
-            card.append(label(text, box));
-          }
-          if (session.concepts.length)
-            choice("Whole session", { sessionId: session.sessionId });
-          else identity.append(element("small", "No approved concepts yet."));
-          for (const c of session.concepts)
-            choice(`${c.title} · ${c.matched} matches`, {
-              sessionId: session.sessionId,
-              conceptId: c.conceptId,
-            });
-        } else if ("conceptId" in page && "concepts" in session.result) {
-          card.append(
-            p(
-              `Matches: ${session.result.concepts[page.conceptId]?.matched ?? 0}`,
+        if ("conceptId" in page && "concepts" in result)
+          identity.append(
+            element(
+              "small",
+              `Matches: ${result.concepts[page.conceptId]?.matched ?? 0}`,
             ),
           );
+        const review = element("div");
+        const available = ideas();
+        const picker = select([
+          "Choose a concept",
+          ...(idea ? [] : available.map((item) => item.name)),
+        ]);
+        if (!idea) {
+          if (!available.length) {
+            card.append(
+              p(
+                "No concepts available. Refresh Concepts before reviewing this session.",
+              ),
+            );
+            continue;
+          }
+          card.append(label("Concept", picker));
+          picker.onchange = () => {
+            review.replaceChildren();
+            showTasks(false);
+            toggle.disabled = !picker.selectedIndex;
+          };
         }
-        if (idea) {
-          const review = element("div");
+        async function load(reopen?: string) {
+          const current = idea ?? available[picker.selectedIndex - 1];
+          if (!current) {
+            status.textContent = "Choose a concept first.";
+            return;
+          }
           const base = {
             token,
             sessionId: session.sessionId,
-            concept: idea.id,
+            concept: current.id,
           };
-          async function load() {
-            const data = await call<TaskPage>("tasks", base);
-            review.replaceChildren(
-              p(
-                data.candidates.length
-                  ? `Review for ${idea!.name} · ${idea!.statement}`
-                  : "No eligible native responses with a complete task context.",
-              ),
+          const data = await call<TaskPage>("tasks", base);
+          if (!idea && available[picker.selectedIndex - 1] !== current) return;
+          review.replaceChildren(
+            p(
+              data.candidates.length
+                ? `Review for ${current.name} · ${current.statement}`
+                : "No eligible native responses with a complete task context.",
+            ),
+          );
+          for (const c of data.candidates) {
+            const task = element("details");
+            task.open = reopen === c.digest;
+            task.append(
+              element("summary", c.task.prompt),
+              p(`${c.kind} · ${date(c.source.originalTimestamp)}`),
             );
-            for (const c of data.candidates) {
-              const task = element("details");
-              task.append(
-                element("summary", c.task.prompt),
-                p(`${c.kind} · ${date(c.source.originalTimestamp)}`),
-              );
-              const context = c.taskContext!;
-              if (context.kind === "practice")
-                task.append(p("Practice mode: " + context.mode));
-              else {
-                if (context.details) task.append(p(context.details));
-                if (context.kind === "choice")
-                  task.append(
-                    p(
-                      (context.multiSelect ? "Multiple" : "Single") +
-                        " choice: " +
-                        context.options
-                          .map((o) => `${o.index}. ${o.label}`)
-                          .join(" · "),
-                    ),
-                  );
-              }
-              const fields = {
-                ...base,
-                digest: c.digest,
-                version: data.version,
-              };
-              const prior = data.matching.find((a) => a.digest === c.digest);
-              if (!prior) {
-                const criterion = input(),
-                  example = input(),
-                  dimension = select(dimensions),
-                  confirm = input("checkbox");
+            const context = c.taskContext!;
+            if (context.kind === "practice")
+              task.append(p("Practice mode: " + context.mode));
+            else {
+              if (context.details) task.append(p(context.details));
+              if (context.kind === "choice")
                 task.append(
                   p(
-                    "Define what this task asks for, not how well it was answered. Criterion and example are stored locally. Do not paste transcript text.",
-                  ),
-                  label("Observable criterion", criterion),
-                  label("Acceptable evidence example", example),
-                  label("Dimension", dimension),
-                  label(
-                    "I reviewed the task and it elicits this criterion",
-                    confirm,
-                  ),
-                  button(
-                    "Approve scope",
-                    async () => {
-                      if (
-                        !confirm.checked ||
-                        !criterion.value.trim() ||
-                        !example.value.trim()
-                      )
-                        throw Error();
-                      await call("approve", {
-                        ...fields,
-                        confirm: true,
-                        criterion: criterion.value,
-                        example: example.value,
-                        dimension: dimension.value,
-                      });
-                      await load();
-                      status.textContent =
-                        "Scope approved. Reopen the task to check a proposal. Run a new preview before queueing.";
-                    },
-                    "Enter a criterion and example, confirm the scope and check that the task is current.",
+                    (context.multiSelect ? "Multiple" : "Single") +
+                      " choice: " +
+                      context.options
+                        .map((o) => `${o.index}. ${o.label}`)
+                        .join(" · "),
                   ),
                 );
-              } else {
+            }
+            const fields = {
+              ...base,
+              digest: c.digest,
+              version: data.version,
+            };
+            const prior = data.matching.find((a) => a.digest === c.digest);
+            if (!prior) {
+              const criterion = input(),
+                example = input(),
+                dimension = select(dimensions),
+                confirm = input("checkbox");
+              task.append(
+                p(
+                  "Define what this task asks for, not how well it was answered. Criterion and example are stored locally. Do not paste transcript text.",
+                ),
+                label("Observable criterion", criterion),
+                label("Acceptable evidence example", example),
+                label("Dimension", dimension),
+                label(
+                  "I reviewed the task and it elicits this criterion",
+                  confirm,
+                ),
+                button(
+                  "Approve scope",
+                  async () => {
+                    if (
+                      !confirm.checked ||
+                      !criterion.value.trim() ||
+                      !example.value.trim()
+                    )
+                      throw Error();
+                    await call("approve", {
+                      ...fields,
+                      confirm: true,
+                      criterion: criterion.value,
+                      example: example.value,
+                      dimension: dimension.value,
+                    });
+                    await load(c.digest);
+                    status.textContent =
+                      "Scope approved. Review the learner’s response next.";
+                  },
+                  "Enter a criterion and example, confirm the scope and check that the task is current.",
+                ),
+              );
+            } else {
+              task.append(
+                p(`Approved · ${prior.dimension}: ${prior.criterion}`),
+                p("Example: " + prior.example),
+              );
+              if (prior.assessment)
                 task.append(
-                  p(`Approved · ${prior.dimension}: ${prior.criterion}`),
-                  p("Example: " + prior.example),
+                  p(
+                    `Saved: ${prior.assessment.outcome} · criterion level: ${reviewedLevel(prior)}`,
+                  ),
                 );
+              else
                 proposal(task, c, data, {
                   ...fields,
                   approval: prior.createdAt,
                 });
-              }
-              review.append(task);
             }
+            review.append(task);
           }
-          review.hidden = true;
-          const toggle = button("Review tasks", async () => {
-            if (!review.hasChildNodes()) await load();
-            review.hidden = !review.hidden;
-            toggle.textContent = review.hidden ? "Review tasks" : "Hide tasks";
-            toggle.setAttribute("aria-expanded", String(!review.hidden));
-          });
-          toggle.setAttribute("aria-expanded", "false");
-          row.append(toggle);
-          card.append(review);
         }
+        function showTasks(visible: boolean) {
+          review.hidden = !visible;
+          toggle.textContent = visible ? "Hide tasks" : "Review tasks";
+          toggle.setAttribute("aria-expanded", String(visible));
+        }
+        const toggle = button("Review tasks", async () => {
+          if (!review.hasChildNodes()) await load();
+          if (review.hasChildNodes()) showTasks(review.hidden);
+        });
+        showTasks(false);
+        if (idea) row.append(toggle);
+        else {
+          toggle.disabled = true;
+          card.append(toggle);
+        }
+        card.append(review);
       }
-      if ("conceptId" in page || choices.length)
-        results.append(
-          p(
-            "Queueing scans every reviewed concept in each chosen session once. It does not award credit.",
-          ),
-          button(
-            "conceptId" in page
-              ? "Queue scanned sessions on this page"
-              : "Queue selected sessions",
-            async () => {
-              const selection = choices
-                .filter((c) => c.box.checked)
-                .map((c) => c.value);
-              if (!("conceptId" in page) && !selection.length) {
-                status.textContent = "Select a session or concept first.";
-                return;
-              }
-              await call("enqueue", { token, selection });
-              await jobs();
-            },
-          ),
-        );
       if (page.nextCursor)
-        results.append(
-          button("Next sessions", () => preview(filters, page.nextCursor)),
-        );
-    }
-    function startPreview(concept?: string) {
-      if (!from.reportValidity() || !to.reportValidity()) return;
-      if (from.valueAsNumber > to.valueAsNumber) {
-        status.textContent = "Choose an end date on or after the start date.";
-        to.focus();
-        return;
-      }
-      return preview({ ...bounds(), ...(concept ? { concept } : {}) });
-    }
-    if (idea)
-      actions.append(
-        button("Dry run for selected concept", () => startPreview(idea.id)),
+        results.append(button("Next sessions", () => preview(page.nextCursor)));
+      const extra = element("details");
+      extra.append(
+        element("summary", "Discovery jobs"),
+        p(
+          "Queue a count of reviewed tasks for these sessions. This does not assess responses.",
+        ),
+        button("Queue discovery", async () => {
+          const selection = page.sessions
+            .filter((s) => "concepts" in s && s.concepts.length)
+            .map((s) => ({ sessionId: s.sessionId }));
+          if (!("conceptId" in page) && !selection.length) {
+            status.textContent =
+              "No reviewed concepts. After approving a task, select the session again.";
+            return;
+          }
+          await call("enqueue", { token, selection });
+          await jobs();
+        }),
       );
-    actions.append(button("Preview by session", () => startPreview()));
+      results.append(extra);
+    }
+    await preview();
   }
   function proposal(
     task: HTMLElement,
@@ -412,46 +479,77 @@ export function workspace(
     task.addEventListener("input", () => {
       output.textContent = "";
     });
-    task.append(
+    const fieldsForReview = () => ({
+      ...fields,
+      outcome: outcome.value,
+      level: level.value,
+      citation: {
+        ...(citations[source.selectedIndex] as object),
+        quote: quote.value,
+      },
+      support: {
+        messageId: data.tutors[tutor.selectedIndex - 1]?.id ?? "",
+        quote: hint.value,
+      },
+    });
+    const assistance = element("div");
+    assistance.append(
+      label("Preceding tutor message", tutor),
+      label("Exact tutor excerpt", hint),
+    );
+    assistance.hidden = true;
+    level.onchange = () => {
+      assistance.hidden = level.value === "unknown";
+    };
+    const confirm = input("checkbox");
+    const form = element("div");
+    task.append(form, output);
+    const error =
+      "Check the citation, assistance and task approval. Choose a definite outcome to save.";
+    form.append(
       label("Citation source", source),
       label("Exact learner excerpt (not needed for a selection)", quote),
-      label("Proposed outcome", outcome),
+      label("Outcome", outcome),
       label("Assistance", level),
-      label("Tutor message (must precede response)", tutor),
-      label("Exact tutor excerpt for assistance", hint),
+      assistance,
       button(
         "Check proposal",
         async () => {
-          output.textContent = "";
-          const r = await call<ReturnType<typeof checkProposal>>("check", {
-            ...fields,
-            outcome: outcome.value,
-            level: level.value,
-            citation: {
-              ...(citations[source.selectedIndex] as object),
-              quote: quote.value,
-            },
-            support: {
-              messageId: data.tutors[tutor.selectedIndex - 1]?.id ?? "",
-              quote: hint.value,
-            },
-          });
-          output.textContent = `Source checked · assistance: ${r.assistance}. What-if projection for this proposal only: ${r.projection.level} · confidence: ${r.dimension.confidence} · ${r.dimension.assessedCriteria}/${r.dimension.applicableCriteria} criteria. Not saved or verified mastery.`;
+          const r = await call<ReturnType<typeof checkProposal>>(
+            "check",
+            fieldsForReview(),
+          );
+          output.textContent = `Citation checked · criterion level: ${r.projection.level}. Not saved.`;
         },
-        "Check the exact learner citation, any preceding tutor quote, and the current task approval.",
+        error,
       ),
-      output,
+      label("I reviewed the response and confirm this outcome", confirm),
+      button(
+        "Save assessment",
+        async () => {
+          if (!confirm.checked || outcome.value === "indeterminate") {
+            status.textContent = "Choose and confirm an outcome first.";
+            return;
+          }
+          const result = await call<string>("assess", {
+            ...fieldsForReview(),
+            confirm: true,
+          });
+          form.remove();
+          output.textContent = `Saved · criterion level: ${result}. See Reviews for details.`;
+        },
+        error,
+      ),
     );
   }
   async function reviews() {
     open("Reviews");
-    view.append(element("h2", "Local task approvals"));
-    const rows = await call<(Approval & { key: string })[]>("reviews");
+    view.append(element("h2", "Task reviews"));
+    const rows =
+      await call<(Approval & { key: string; level: string })[]>("reviews");
     if (!rows.length)
       view.append(
-        p(
-          "No approvals. Choose a concept, open History and review a saved task.",
-        ),
+        p("No reviews yet. Select a session or concept to get started."),
       );
     for (const row of rows) {
       const card = element("section");
@@ -462,7 +560,17 @@ export function workspace(
           `${row.dimension} · ${row.entityId} v${row.version} · ${row.sessionId} / ${row.messageId}`,
         ),
         p("Example: " + row.example),
-        label("Remove this approval", confirm),
+        p(
+          row.assessment
+            ? `${date(row.assessment.timestamp)} · ${row.assessment.outcome} · assistance: ${row.assessment.assistance} · criterion level: ${row.level}`
+            : "Not yet assessed",
+        ),
+        label(
+          row.assessment
+            ? "Delete this approval and assessment"
+            : "Remove this approval",
+          confirm,
+        ),
         button("Revoke", async () => {
           if (!confirm.checked) {
             status.textContent = "Confirm removal first.";
@@ -506,7 +614,9 @@ export function workspace(
         ),
       );
     if (!rows.length)
-      view.append(p("No jobs yet. Queue sessions from History."));
+      view.append(
+        p("No jobs yet. Queue discovery after selecting a concept or session."),
+      );
     for (const job of rows) {
       const card = element("section");
       view.append(card);
@@ -517,7 +627,11 @@ export function workspace(
         ),
       );
       if (job.lastError === "invalid_input")
-        card.append(p("Invalid job or changed reviews. Preview again in History and queue a new selection."));
+        card.append(
+          p(
+            "Invalid job or changed reviews. Select the session or concept again.",
+          ),
+        );
       else if (job.lastError) card.append(p("Last error: " + job.lastError));
       if (job.status === "retry_wait" || job.status === "running")
         card.append(
@@ -541,10 +655,10 @@ export function workspace(
   }
   nav.append(
     button("Concepts", () => open("Concepts")),
-    button("History", history),
+    button("Sessions", sessions),
     button("Reviews", reviews),
     button("Jobs", jobs),
   );
   open("Concepts");
-  return () => button("Explore history", history);
+  return backfill;
 }

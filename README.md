@@ -1,8 +1,6 @@
 # Mastery Atlas
 
-Mastery Atlas is an **experimental LearnHarness plugin**. Browse graph concepts, review saved native tasks, preview citation checks and run local historical discovery. A match is not evidence of mastery. See the [workflow guide](docs-site/src/content/docs/user-guide/retrospective-assessment.md).
-
-**Concepts → Explore history → Preview by session → Review tasks.** Approve an elicited criterion, preview again, then queue a selection. **Reviews** manages approvals. **Jobs** runs one due session at a time, shows checkpoints and allows cancellation. No automatic assessment or model calls.
+Mastery Atlas is a **LearnHarness plugin** for reviewing past learning. Choose a **Concept** or **Session**, then click **Backfill mastery from selection**. Review a saved task and confirm a cited outcome to save a local criterion assessment. No automatic grading or model calls. See the [workflow guide](docs-site/src/content/docs/user-guide/retrospective-assessment.md).
 
 **Read the [Mastery Atlas documentation](https://brimell.github.io/learnharness-mastery-atlas/)** for setup, methodology, architecture and project status.
 
@@ -18,7 +16,7 @@ Mastery Atlas is an **experimental LearnHarness plugin**. Browse graph concepts,
 - Plugin API: v1
 - Build and type target: LearnHarness 0.9.2, public plugin SDK 1.0.0
 - Minimum LearnHarness version in the manifest: 0.9.2
-- The current frontend provides a sidebar action and Concepts, History, Reviews and Jobs screens. Set `CHROME_BIN` to the Chrome executable to include the browser smoke test in `node --test plugin/*.test.cjs`.
+- The current frontend provides a sidebar action and Concepts, Sessions, Reviews and Jobs screens. Set `CHROME_BIN` to the Chrome executable to include the browser smoke test in `node --test plugin/*.test.cjs`.
 - Desktop activation, lifecycle behavior, and packaged install/update have **not** been verified in a disposable LearnHarness profile.
 
 See [ROADMAP.md](ROADMAP.md) for project status and the [host integration matrix](https://brimell.github.io/learnharness-mastery-atlas/development/host-integration/) for the capability boundary.
@@ -54,7 +52,7 @@ There are currently no plugin settings or model configuration. The graph preview
 
 ## Privacy and permissions
 
-LearnHarness plugins are trusted local code. History previews, task review and discovery jobs read saved sessions on demand, not at startup. No network or model is used. Plugin-owned JSON stores graph data, job metadata/counts and local approvals (source identifiers, fingerprints, reviewer-written criteria and examples). Do not paste private responses into rubric fields. Proposal citations and what-if projections are not persisted.
+LearnHarness plugins are trusted local code. Backfill, task review and discovery jobs read saved sessions on demand, not at startup. No network or model is used. Plugin-owned JSON stores graph data, job metadata/counts and local approvals (source identifiers, fingerprints, reviewer-written criteria and examples). Do not paste private responses into rubric fields. Confirmed outcomes, assistance, original response times and citation fingerprints are stored locally in `reviews.json` v2. No transcript text is copied automatically. Back up the data directory before upgrading; older versions cannot read v2.
 
 Any future transcript analysis, model use, network activity, or persistent evidence collection must be explicitly documented and reviewed before release. Do not infer learner mastery from graph presence or from missing evidence.
 

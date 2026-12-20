@@ -213,9 +213,9 @@ function projectMessages(record: NativeSession, signal: AbortSignal): HostMessag
 
 export function createSessionReader({ learning, signal }: SessionContext): SessionReader {
   const reader: SessionReader = {
-    async *listSessions({ cursor, limit, fromTimestamp, toTimestamp }) {
+    async *listSessions({ sessionId, includeTitle, cursor, limit, fromTimestamp, toTimestamp }) {
       signal.throwIfAborted();
-      if ((cursor !== undefined && !isId(cursor)) ||
+      if ((sessionId !== undefined && !isId(sessionId)) || (cursor !== undefined && !isId(cursor)) ||
           (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1)) ||
           (fromTimestamp !== undefined && !isTimestamp(fromTimestamp)) ||
           (toTimestamp !== undefined && !isTimestamp(toTimestamp)) ||
@@ -232,9 +232,10 @@ export function createSessionReader({ learning, signal }: SessionContext): Sessi
         const session = summary(record);
         if (seen.has(session.id)) throw new Error("Duplicate saved session ID");
         seen.add(session.id);
-        if ((cursor === undefined || session.id > cursor) &&
+        if ((sessionId === undefined || session.id === sessionId) && (cursor === undefined || session.id > cursor) &&
             (fromTimestamp === undefined || session.updatedAt >= fromTimestamp) &&
             (toTimestamp === undefined || session.updatedAt <= toTimestamp)) {
+          if (includeTitle && typeof record.title === "string") session.title = record.title;
           sessions.push(session);
         }
       }

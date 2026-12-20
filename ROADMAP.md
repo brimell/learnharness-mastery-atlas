@@ -24,8 +24,9 @@
 - [x] Run opt-in discovery batches with a five-attempt limit, priority aging and cooperative cancellation.
 - [ ] Implement continuous scheduling and incremental reconciliation where the host supports it.
 - [ ] Build rubric generation, source validation, evidence persistence, and projection rebuild vertical slice.
-- [x] Implement experimental concept-selective historical discovery: a bounded dry run for one active concept, separately reviewed task scopes, and session-grouped previews with individual concept or whole-session selection, deduplicated cancellable session jobs, and restart recovery and transcript-free checkpoints.
-- [ ] Implement idempotent historical backfill with dry-run, checkpoints, cancellation and recovery (select individual concepts to backfill).
+- [x] Implement concept-selective historical discovery: a bounded dry run for one active concept, separately reviewed task scopes, and session-grouped previews with individual concept or whole-session selection, deduplicated cancellable session jobs, and restart recovery and transcript-free checkpoints.
+- [x] Guided session or concept backfill with locally confirmed criterion outcomes.
+- [ ] Implement automated idempotent historical backfill with dry-run, checkpoints, cancellation and recovery (select individual concepts to backfill).
 - [x] Connect concept browsing, native task review, durable local scopes, hypothetical proposal checks, session previews and manually run discovery jobs to desktop controls (mock SDK and browser verification only).
 - [ ] Add tutor tools and assessment UI for validated evidence and learner profiles.
 - [ ] Add diagnosis, relationship assessment, retention scheduling and recommendation ranking.
@@ -36,7 +37,7 @@
 
 ## Status distinctions
 
-**Implemented in source:** graph browser, historical discovery, local review and job controls; experimental deterministic evidence validation, graph reconciliation, mastery projection, source eligibility, session-projection, and atomic JSON entity/job-store primitives; release scripts and workflow. The session/assessment and job-store work remains experimental and is not a complete assessment workflow.
+**Implemented in source:** graph browser, historical discovery, local review and job controls; experimental deterministic evidence validation, graph reconciliation, mastery projection, source eligibility, session-projection, and atomic JSON entity/job-store primitives; release scripts and workflow. Assessment is reviewer-led, not automated.
 
 **Verified locally:** formatting, linting, type checking, host-independent tests, public SDK-targeted compilation, and synthetic release-archive validation (see release documentation and CI); official catalogue acceptance is not verifiable locally.
 
