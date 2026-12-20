@@ -33,6 +33,7 @@ export interface Approval {
   example: string;
   dimension: KnowledgeDimension;
   createdAt: number;
+  reviewer?: "cheap-v1";
   assessment?: Observation & { citationDigest: string };
 }
 function validAssessment(a: Approval) {
@@ -53,6 +54,7 @@ export function reviewedLevel(a: Approval) {
 export function validApproval(a: Approval): boolean {
   return (
     !!a &&
+    (a.reviewer === undefined || a.reviewer === "cheap-v1") &&
     [a.sessionId, a.messageId, a.entityId, a.criterion, a.example].every(
       (s) => typeof s === "string" && !!s.trim() && s.length <= 512,
     ) &&
@@ -80,7 +82,7 @@ function rubric(a: Approval): Rubric {
     entityVersion: a.version,
     version: 1,
     status: "active",
-    origin: "user",
+    origin: a.reviewer ? "automatic" : "user",
     createdAt: a.createdAt,
     items: [
       {
@@ -229,4 +231,25 @@ export function checkProposal(
     projection,
     dimension: projectDimension(target.dimension, [criterion], [projection]),
   };
+}
+
+export function assessedApproval(
+  row: Approval,
+  checked: ReturnType<typeof checkProposal>,
+  digest: Digest,
+  supportQuote?: unknown,
+): Approval {
+  const updated = {
+    ...row,
+    assessment: {
+      ...checked.observation,
+      citationDigest: digest([
+        checked.proposal.targets[0]!.citations,
+        checked.support,
+        checked.assistance === "unknown" ? null : supportQuote,
+      ]),
+    },
+  };
+  if (!validApproval(updated)) throw Error("Invalid assessment");
+  return updated;
 }

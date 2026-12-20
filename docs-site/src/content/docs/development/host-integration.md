@@ -20,11 +20,11 @@ description: Verified host API coverage, limitations, and current adapter behavi
 | Message metadata | Native message IDs, timestamps and roles | Chat contracts / public type-only SDK | Preserve exact text and original millisecond timestamps; reject invalid metadata and ambiguous IDs |
 | Questions/grading | Native contracts exist; plugin-specific question grading does not itself establish mastery | Question and chat contracts | Read built-in question answers from bound saved results; never treat the host’s grade as Atlas evidence |
 | Tutor tools | Supported additive contributions to prober/teacher/practice | `registerTools` / `registerInstructions` | Tools invoke shared application services; omit if capability absent |
-| Model invocation | Supported through `ctx.inference`, explicit model and purpose, signal | Inference contract | Explicit model choice and background purpose; no credential fallback; deterministic non-model path if unavailable |
+| Model invocation | Supported through `ctx.inference`, explicit model and purpose, signal | Inference contract | User-initiated `complete` with `catalog().slots.cheap`; no fallback. Human review is opt-in. |
 | Background events | Supported events are live notifications, not replay log | `ctx.events.on`, e.g. `turn-settled`, `chats-changed` | Startup/reconnect reconciliation is authoritative fallback |
 | Plugin data | Supported under `ctx.dataDirectory`; atomic-write guidance | Backend and data section | Versioned atomic JSON state; avoid host-reserved `data/agents`, `data/tasks`, `data/usage.jsonl` |
 | SQLite | Not established by public authoring contract; native dependencies are not built by host | Package/install guidance bundles JS, leaves Node built-ins external; no SQLite guarantee | Start with atomic JSON persistence; evaluate SQLite only in target host runtime |
-| UI | Supported views/actions/settings and host UI controls | Frontend extension points | Sidebar graph browser queries the persisted proposition index; no assessment UI or private renderer imports |
+| UI | Supported views/actions/settings and host UI controls | Frontend extension points | Sidebar graph browser queries the persisted proposition index; backfill mode uses `registerSettings`; no private renderer imports |
 | Shutdown/cancellation | Cooperative signal; no forced termination; arbitrary workers can be interrupted | Lifecycle / workers contracts | Persist checkpoints; check abort before side effects; reconcile after restart |
 
 ## Version and limitations

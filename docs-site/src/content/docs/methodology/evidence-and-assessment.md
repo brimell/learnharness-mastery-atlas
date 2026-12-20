@@ -6,4 +6,4 @@ title: Evidence interpretation and assessment
 
 The design distinguishes demonstrated, partial and not-demonstrated outcomes from uncertainty and assistance. Assisted performance must not be credited as independent performance. Contradictory evidence and original timestamps should be preserved. A model’s inability to find evidence does not establish a deficiency.
 
-Guided backfill accepts manual rubric criteria and checks citation provenance. A reviewer must explicitly confirm an outcome to save it. The projection covers only the reviewed task and criterion, not overall mastery. See [ADR 0006](../architecture/decisions/0006-guided-backfill/).
+Task backfill checks citation provenance for both model-generated and manually confirmed outcomes. Automatic review leaves assistance unknown. See [ADR 0007](../architecture/decisions/0007-automatic-review/). The projection covers only the reviewed task and criterion, not overall mastery. See [ADR 0006](../architecture/decisions/0006-guided-backfill/).

@@ -68,13 +68,36 @@ export function reviewFile(directory: string, signal: AbortSignal) {
       return data.rows;
     },
     async save(rows: Approval[]) {
-      const tmp = path + "." + randomUUID() + ".tmp";
-      try {
-        await fs.writeFile(tmp, JSON.stringify({ schemaVersion: 2, rows }));
-        await fs.rename(tmp, path);
-      } finally {
-        await fs.remove(tmp);
-      }
+      await replaceJson(fs, path, { schemaVersion: 2, rows });
+    },
+  };
+}
+
+async function replaceJson(fs: ReturnType<typeof files>, path: string, value: unknown) {
+  const tmp = path + "." + randomUUID() + ".tmp";
+  try {
+    await fs.writeFile(tmp, JSON.stringify(value));
+    await fs.rename(tmp, path);
+  } finally {
+    await fs.remove(tmp);
+  }
+}
+
+export function reviewSettings(directory: string, signal: AbortSignal) {
+  const fs = files(directory, signal);
+  const path = join(directory, "review-settings.json");
+  return {
+    async load(): Promise<boolean> {
+      const text = await fs.readFile(path);
+      if (text === null) return false;
+      const value = JSON.parse(text)?.humanReview;
+      if (typeof value !== "boolean") throw Error("Invalid review settings");
+      return value;
+    },
+    async save(humanReview: unknown) {
+      if (typeof humanReview !== "boolean") throw Error("Invalid review mode");
+      await replaceJson(fs, path, { humanReview });
+      return humanReview;
     },
   };
 }
