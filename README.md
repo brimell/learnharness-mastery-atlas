@@ -46,6 +46,8 @@ The ignore rules intentionally exclude local secrets/configuration such as `.env
 
 ## Concept mastery
 
+In **Mastery → Background drafting**, click **Draft all now**, then **Scan saved chats** to check existing learner responses against the checklists. **Update from new chats** separately enables ongoing checks after saved turns. Both scans send prompts, learner text and skills to the cheap model and may incur charges. Refresh Mastery for results.
+
 Open **Mastery** for Bloom’s cognitive processes, relational practice suggestions, concept folders, review reminders, skill evidence, user calibration and Markdown/JSON exports. [How concept checks work](docs-site/src/content/docs/user-guide/mastery-profiles.md). Disable the original LearnHarness Mastery plugin before enabling Atlas: both contribute the same tutor tool names. No data is imported from that plugin.
 
 ## Installation and configuration

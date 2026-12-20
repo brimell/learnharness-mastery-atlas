@@ -26,6 +26,7 @@ export function conceptFiles(directory: string, signal: AbortSignal) {
     return fs.readFile(file);
   }
   async function load(): Promise<Ledger> {
+    archives.clear();
     const raw = await read(path);
     if (raw === null)
       return { schemaVersion: 1, rubrics: [], checks: [], drafting: false };
@@ -59,6 +60,10 @@ export function conceptFiles(directory: string, signal: AbortSignal) {
       schemaVersion: 1,
       rubrics: data.rubrics,
       drafting: data.drafting,
+      ...(data.chatSince !== undefined ? { chatSince: data.chatSince } : {}),
+      ...(data.chatReceipts !== undefined
+        ? { chatReceipts: data.chatReceipts }
+        : {}),
       checks: data.checks,
     });
   }

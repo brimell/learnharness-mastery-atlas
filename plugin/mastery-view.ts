@@ -251,6 +251,7 @@ export async function masteryView(
             " · " +
             c.outcome.replaceAll("_", " ") +
             " · " +
+            (c.reviewer ? "chat scan · " : "") +
             c.assistance.replaceAll("_", " ") +
             (c.fromNode ? " · via advanced work: " + c.fromNode : ""),
         ),
@@ -324,7 +325,9 @@ export async function masteryView(
     const value = await ctx.call<ConceptReport>("concepts", input);
     if (signal.aborted || !root.isConnected) return;
     report = value;
-    notice.textContent = value.notice;
+    notice.textContent = [value.notice, value.scanNotice]
+      .filter(Boolean)
+      .join(" ");
     detail.hidden = true;
     settings.replaceChildren(
       el("summary", "Background drafting: " + (report.drafting ? "on" : "off")),
@@ -337,10 +340,25 @@ export async function masteryView(
         "Draft all now processes all eligible missing checklists once, beyond the five-call limit. Refresh for progress.",
       ),
       button("Draft all now", () => load({ action: "draft-all" })),
+      el(
+        "p",
+        "Draft checklists first. Scan saved chats checks past answers. New chat updates check answers after each saved turn. Both send prompts, learner text and checklists to the cheap model, one answer per eight concepts per request. Charges may apply. Refresh to see results.",
+      ),
+      button(report.scanning ? "Stop chat scan" : "Scan saved chats", () =>
+        load({ action: report.scanning ? "stop-scan" : "scan-chats" }),
+      ),
+      button(
+        report.chatUpdates ? "Disable chat updates" : "Update from new chats",
+        () => load({ action: "chat-updates", enabled: !report.chatUpdates }),
+      ),
       button(report.drafting ? "Disable drafting" : "Enable drafting", () =>
         load({ action: "drafting", enabled: !report.drafting }),
       ),
     );
+    if (report.draftingNow)
+      settings.append(
+        button("Stop draft run", () => load({ action: "stop-drafts" })),
+      );
     if (report.drafting)
       settings.append(
         button("Retry drafting", () =>
