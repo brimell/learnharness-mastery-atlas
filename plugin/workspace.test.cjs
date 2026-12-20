@@ -64,6 +64,16 @@ async function smoke(activate) {
                   lastStudiedAt: null,
                   assessedCriteria: 0,
                   applicableCriteria: 0,
+                  thinking: [
+                    {
+                      process: "analyze",
+                      independent: [],
+                      unknown: [],
+                      assisted: [],
+                      other: [],
+                    },
+                  ],
+                  practice: "Compare two examples.",
                   items: [],
                   evidence: [],
                   prerequisites: [],
@@ -328,6 +338,11 @@ async function smoke(activate) {
     await click("Test concept · — · —");
     if (!document.body.innerText.includes("Override calibration"))
       throw Error("Missing checklist");
+    if (
+      !document.body.innerText.includes("analyze — unassessed") ||
+      !document.body.innerText.includes("Compare two examples.")
+    )
+      throw Error("Thinking evidence missing");
     await click("Close details");
     dispose();
     if (document.querySelector(".mastery-atlas")) throw Error("Leaked panel");

@@ -13,8 +13,15 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, text = "") {
 }
 const date = (time: number | null) =>
   time === null ? "—" : new Date(time).toLocaleDateString();
-const level = (node: NodeProfile) =>
-  node.level === "unassessed" ? "—" : node.level.replaceAll("_", " ");
+function thinkingSummary(node: NodeProfile) {
+  if (node.level === "unassessed") return "—";
+  const independent = node.thinking
+    .filter((t) => t.independent.length)
+    .map((t) => t.process);
+  return independent.length
+    ? independent.join(", ")
+    : "No independent process recorded";
+}
 function download(name: string, content: string, type: string) {
   const link = el("a");
   link.href = URL.createObjectURL(new Blob([content], { type }));
@@ -30,14 +37,14 @@ function markdown(nodes: NodeProfile[]) {
     "",
     "Tutor estimates only. — means unassessed.",
     "",
-    "| Folder | Concept | Level | Skills assessed | Last check | Review due |",
+    "| Folder | Concept | Independent thinking | Skills assessed | Last check | Review due |",
     "|---|---|---|---|---|---|",
     ...nodes.map((n) =>
       [
         "",
         safe(n.folder),
         safe(n.name),
-        level(n),
+        thinkingSummary(n),
         n.assessedCriteria + "/" + n.applicableCriteria,
         date(n.lastStudiedAt),
         n.reviewDue ? "Yes" : "No",
@@ -76,7 +83,7 @@ export async function masteryView(
     el("h2", "Concept mastery"),
     el(
       "p",
-      "Tutor estimates from saved answers. — means unassessed. Task-specific backfill results remain in Reviews.",
+      "Thinking shown independently in saved answers · tutor estimates. — means unassessed. Task-specific backfill results remain in Reviews.",
     ),
     controls,
     settings,
@@ -110,6 +117,27 @@ export async function masteryView(
         "Only independent demonstrations support competence. Missing skills limit coverage; assistance and unresolved misses are shown separately.",
       ),
     );
+    detail.append(
+      el("h3", "Bloom’s taxonomy"),
+      el(
+        "p",
+        "These describe kinds of thinking, not a ladder. Only the cited process is counted.",
+      ),
+    );
+    for (const row of n.thinking) {
+      const counts = [
+        ["independent", row.independent.length],
+        ["assisted", row.assisted.length],
+        ["assistance unknown", row.unknown.length],
+        ["not demonstrated", row.other.length],
+      ] as const;
+      const summary = counts
+        .filter(([, count]) => count)
+        .map(([name, count]) => count + " " + name)
+        .join(" · ");
+      detail.append(el("p", row.process + " — " + (summary || "unassessed")));
+    }
+    detail.append(el("h3", "Try next"), el("p", n.practice));
     if (n.reviewDue)
       detail.append(
         el(
@@ -219,6 +247,8 @@ export async function masteryView(
             " · " +
             c.criterionId +
             " · " +
+            (c.process ?? "unclassified") +
+            " · " +
             c.outcome.replaceAll("_", " ") +
             " · " +
             c.assistance.replaceAll("_", " ") +
@@ -277,7 +307,7 @@ export async function masteryView(
           button(
             n.name +
               " · " +
-              level(n) +
+              thinkingSummary(n) +
               " · " +
               date(n.lastStudiedAt) +
               (n.reviewDue ? " · Due" : ""),

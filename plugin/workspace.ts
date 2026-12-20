@@ -1,3 +1,4 @@
+import { processes } from "../src/domain/thinking";
 import { masteryView } from './mastery-view';
 import type { PluginFrontendContext } from "index";
 import type { DiscoveryBatch, GraphIdea } from "./backend";
@@ -648,6 +649,7 @@ export function workspace(
         "contradicted",
         "not_demonstrated",
       ]);
+    const thinking = select(["Unclassified", ...processes]);
     const level = select([
       "unknown",
       "minor_prompt",
@@ -667,6 +669,7 @@ export function workspace(
     const fieldsForReview = () => ({
       ...fields,
       outcome: outcome.value,
+      ...(thinking.selectedIndex > 0 ? { process: thinking.value } : {}),
       level: level.value,
       citation: {
         ...(citations[source.selectedIndex] as object),
@@ -696,6 +699,7 @@ export function workspace(
       label("Exact learner excerpt (not needed for a selection)", quote),
       label("Outcome", outcome),
       label("Assistance", level),
+      label("Bloom process visible in the excerpt (leave selections unclassified)", thinking),
       assistance,
       button(
         "Check proposal",
@@ -754,7 +758,7 @@ export function workspace(
         p("Example: " + row.example),
         p(
           row.assessment
-            ? `${date(row.assessment.timestamp)} · ${row.assessment.outcome} · assistance: ${row.assessment.assistance} · criterion level: ${row.level}`
+            ? `${date(row.assessment.timestamp)} · ${row.assessment.outcome} · thinking: ${row.assessment.process ?? "unclassified"} · assistance: ${row.assessment.assistance} · criterion level: ${row.level}`
             : "Not yet assessed",
         ),
         label(

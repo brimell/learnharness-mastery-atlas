@@ -17,6 +17,8 @@ Turn on **Use human review for mastery backfill** in Mastery Atlas settings, the
 
 **Reviews** shows each task’s original response time, outcome, assistance and criterion level. Reviews distinguish human-approved criteria with automatic assessments from fully automatic and fully human reviews. Unknown or assisted performance is not independent. Missing evidence stays unassessed. Results apply only to the cited task and criterion, not overall mastery. To replace a review, explicitly revoke it first; this deletes the associated assessment. Changed responses or concept versions require fresh review.
 
-Reviews stay local. Back up the plugin data directory before upgrading: the next write upgrades `reviews.json` from v1 to v2, which older versions cannot read. Generated rubric text may contain sensitive details.
+Reviews stay local. Back up the plugin data directory before upgrading: the next write upgrades `reviews.json` from v1 or v2 to v3, which older versions cannot read. Generated rubric text may contain sensitive details.
 
 **Discovery jobs** are optional counts for the current preview page only. After changing approvals, start a new selection to refresh the counts before queueing. **Jobs** lets you run one due job, start a batch of up to five attempts, or cancel pending work. A batch continues if you close the view. **Stop batch** lets the current job finish, leaving the others queued. Batches never restart automatically. An interrupted job can be reclaimed after 60 seconds, up to three attempts. Changed reviews require a fresh selection.
+
+For a quoted response, choose the Bloom process actually visible in the excerpt. Leave it **Unclassified** if unclear, or for a selected option. Automatic review may also classify the cited thinking. An answer to a question asking for evaluation might only recall a fact. Classification does not imply correctness, independence, or completion of a supposed lower level.

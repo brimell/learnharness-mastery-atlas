@@ -326,8 +326,14 @@ test("packaged history binds approvals, fences stale previews and recovers queue
   await assert.rejects(call({ ...save, citation: {} }));
   await assert.rejects(call({ ...save, level: "independent" }));
   await assert.rejects(call({ ...save, outcome: "indeterminate" }));
+  await assert.rejects(call({ ...save, process: "expert" }));
   assert.equal(await call(save), "partial");
-  assert.equal(JSON.parse(await readFile(path, "utf8")).schemaVersion, 2);
+  const migrated = JSON.parse(await readFile(path, "utf8"));
+  assert.equal(migrated.schemaVersion, 3);
+  await writeFile(path, JSON.stringify({ ...migrated, schemaVersion: 2 }));
+  const [legacy] = await call({ action: "reviews" });
+  assert.equal(legacy.assessment.process, undefined);
+  assert.deepEqual(legacy.assessment, migrated.rows[0].assessment);
   await assert.rejects(call(save));
   const grouped = await call({ action: "preview", sessionId: session.id });
   const [concept] = grouped.page.sessions[0].concepts;
@@ -475,11 +481,13 @@ test("automatic review uses only the cheap slot, checks citations and saves once
   answer.outcome = "indeterminate";
   assert.equal((await run()).failed, 1);
   answer.outcome = "partial";
+  answer.process = "analyze";
   assert.equal((await run()).saved, 1);
   assert.equal((await run()).saved, 0);
   assert.equal(calls, 3);
   const [row] = await backend.history({ action: "reviews" });
-  assert.equal(row.reviewer, "cheap-v1");
+  assert.equal(row.reviewer, "cheap-v2");
+  assert.equal(row.assessment.process, "analyze");
   assert.equal(row.assessment.assistance, "unknown");
   assert.equal(row.assessment.timestamp, Date.parse(createdAt) + 1);
   assert.doesNotMatch(JSON.stringify(row), /Private/);
@@ -538,7 +546,7 @@ test("approved scopes require opt-in and keep their rubric when automatically as
   assert.equal(requests.length, 0);
   assert.equal((await run(true)).skipped, 1);
   assert.deepEqual(JSON.parse(requests[0].messages[0].content).rubric, rubric);
-  assert.match(requests[0].systemPrompt, /approved-scope assessment v1/);
+  assert.match(requests[0].systemPrompt, /approved-scope assessment v2/);
   answer = {
     outcome: "partial",
     citation: { kind: "quote", channel: "text", quote: rubric.example },
@@ -549,6 +557,7 @@ test("approved scopes require opt-in and keep their rubric when automatically as
   assert.equal((await run(true)).failed, 1);
   assert.deepEqual(await reviews(), original);
   delete answer.criterion;
+  answer.process = "evaluate";
   assert.equal((await run(true)).saved, 1);
   assert.equal((await run(true)).saved, 0);
   assert.equal(requests.length, 4);
@@ -564,7 +573,8 @@ test("approved scopes require opt-in and keep their rubric when automatically as
   );
   assert.notEqual(key, original[0].key);
   assert.equal(level, "partial");
-  assert.equal(assessment.reviewer, "cheap-scope-v1");
+  assert.equal(assessment.reviewer, "cheap-scope-v2");
+  assert.equal(assessment.process, "evaluate");
   assert.equal(assessment.assistance, "unknown");
   assert.equal(assessment.timestamp, Date.parse(createdAt) + 1);
   assert.doesNotMatch(JSON.stringify(rows), /Private answer/);
@@ -600,7 +610,14 @@ test("tutor checks bind to saved answers, respect calibration, and revalidate at
     rubric: ["Describe", "Apply"],
     hints: false,
     revealed: false,
-    skills: [{ skill: "Describe", shown: true, observed: "Private answer" }],
+    skills: [
+      {
+        skill: "Describe",
+        shown: true,
+        observed: "Private answer",
+        process: "understand",
+      },
+    ],
   };
   session.messages[1].details.correct = false;
   await assert.rejects(call("assess_answer", input));
@@ -620,6 +637,10 @@ test("tutor checks bind to saved answers, respect calibration, and revalidate at
     (await app.concepts({ action: "report" })).snapshot.nodes[0];
   const current = await report();
   assert.equal(current.evidence.length, 1);
+  assert.deepEqual(
+    current.thinking.find((t) => t.process === "understand").unknown,
+    [current.evidence[0].id],
+  );
   const config = {
     action: "configure",
     nodeId: "n_1",
