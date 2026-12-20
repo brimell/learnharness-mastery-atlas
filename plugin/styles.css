@@ -2,7 +2,6 @@
   max-width: 68rem;
   margin: auto;
   padding: clamp(.65rem, 3%, 1.25rem);
-  font-family: system-ui, sans-serif;
   line-height: 1.45;
   color: var(--foreground);
 }
