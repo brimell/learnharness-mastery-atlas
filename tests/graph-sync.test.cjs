@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { reconcileGraph } = require('../dist/build/application/graph-sync/reconcile.js');
+const { listActiveGraphNodes, reconcileGraph } = require('../dist/build/application/graph-sync/reconcile.js');
 
 class Store {
   entities = [];
@@ -62,6 +62,29 @@ test('an interrupted scan neither updates discovered nodes nor archives missing 
   }
   await assert.rejects(reconcileGraph(interrupted(), store, 200), /scan interrupted/);
   assert.deepEqual(store.entities, before);
+});
+
+test('alias additions update search metadata without reversioning the proposition', async () => {
+  const store = new Store();
+  const graphNode = host({ createdAt: 10, updatedAt: undefined, topicId: undefined, aliases: [] });
+  await reconcileGraph(rows([graphNode]), store, 100);
+  await reconcileGraph(rows([{ ...graphNode, aliases: ['Cytology'] }]), store, 200);
+  const [entity] = await listActiveGraphNodes(store);
+  assert.equal(entity.version, 1);
+  assert.equal(entity.createdAt, 10);
+  assert.equal(entity.updatedAt, 200);
+  assert.deepEqual(entity.aliases, ['Cytology']);
+  assert.equal(Object.hasOwn(entity, 'topicId'), false);
+});
+
+test('proposition reconciliation does not archive other host entity kinds', async () => {
+  const store = new Store();
+  await reconcileGraph(rows([host()]), store, 100);
+  store.entities.push({ ...store.entities[0], id: 'relationship:n1', kind: 'relationship' });
+  const result = await reconcileGraph(rows([]), store, 200);
+  assert.deepEqual(result.archived, ['node:n1']);
+  assert.deepEqual(await listActiveGraphNodes(store), []);
+  assert.equal(store.entities[1].archivedAt, undefined);
 });
 
 test('rejects invalid timestamps and required fields', async () => {
