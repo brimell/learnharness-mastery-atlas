@@ -47,6 +47,9 @@ def main(path):
                 fail(f"duplicate or case-colliding path: {name}")
             names.add(name)
             folded.add(normalized.lower())
+            basename = PurePosixPath(normalized).name.lower()
+            if basename in {"credentials.json", "secrets.json", "id_rsa", "id_ed25519"} or basename.endswith((".env", ".pem", ".key", ".p12", ".pfx", ".sqlite", ".sqlite3", ".db")):
+                fail(f"credential or private-data filename: {name}")
             if item.flag_bits & 1 or item.extract_version >= 45 or item.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
                 fail(f"encrypted, ZIP64 or unsupported compression entry: {name}")
             mode = item.external_attr >> 16

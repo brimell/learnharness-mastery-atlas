@@ -52,6 +52,12 @@ test("archive preflight accepts the exact built package and rejects stray build 
     const invalid = makeArchive(root, directory, archive);
     assert.notEqual(invalid.status, 0);
     assert.match(invalid.stderr, /unexpected distributable/);
+    rmSync(archive);
+    rmSync(join(directory, "build"), { recursive: true });
+    writeFileSync(join(directory, "credentials.json"), "{}");
+    const privateFile = makeArchive(root, directory, archive);
+    assert.notEqual(privateFile.status, 0);
+    assert.match(privateFile.stderr, /credential or private-data filename/);
   } finally {
     rmSync(temporary, { recursive: true, force: true });
   }
