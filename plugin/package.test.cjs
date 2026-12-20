@@ -474,3 +474,88 @@ test("automatic review uses only the cheap slot, checks citations and saves once
   assert.equal(row.assessment.timestamp, Date.parse(createdAt) + 1);
   assert.doesNotMatch(JSON.stringify(row), /Private/);
 });
+
+test("approved scopes require opt-in and keep their rubric when automatically assessed", async (t) => {
+  const dir = await scratch(t);
+  const session = savedResponse();
+  const requests = [];
+  let answer = { skip: true };
+  const start = () =>
+    startBackend(
+      dir,
+      () => ({ propositions: [proposition] }),
+      { listSessions: () => [session], getSession: () => session },
+      {
+        catalog: async () => ({
+          slots: { cheap: { model: { provider: "configured", id: "budget" } } },
+        }),
+        complete: async ({ context }) => {
+          requests.push(context);
+          return {
+            stopReason: "stop",
+            content: [{ type: "text", text: JSON.stringify(answer) }],
+          };
+        },
+      },
+    );
+  const backend = start();
+  await backend.list(null);
+  const call = backend.history;
+  await call({ action: "set-review-mode", humanReview: true });
+  const { token } = await call({ action: "preview", sessionId: session.id });
+  const base = { token, sessionId: session.id, concept: idea.id };
+  const { candidates, version } = await call({ ...base, action: "tasks" });
+  const rubric = {
+    criterion: "Explain cause",
+    example: "A causal explanation",
+    dimension: "conceptual",
+  };
+  await call({
+    ...base,
+    ...rubric,
+    version,
+    digest: candidates[0].digest,
+    action: "approve",
+    confirm: true,
+  });
+  const reviews = () => call({ action: "reviews" });
+  const original = await reviews();
+  await call({ action: "set-review-mode", humanReview: false });
+  const run = (includeApproved) =>
+    call({ ...base, action: "automatic", includeApproved });
+  await run();
+  await run("true");
+  assert.equal(requests.length, 0);
+  assert.equal((await run(true)).skipped, 1);
+  assert.deepEqual(JSON.parse(requests[0].messages[0].content).rubric, rubric);
+  assert.match(requests[0].systemPrompt, /approved-scope assessment v1/);
+  answer = {
+    outcome: "partial",
+    citation: { kind: "quote", channel: "text", quote: rubric.example },
+  };
+  assert.equal((await run(true)).failed, 1);
+  answer.citation.quote = "Private answer";
+  answer.criterion = "Replacement";
+  assert.equal((await run(true)).failed, 1);
+  assert.deepEqual(await reviews(), original);
+  delete answer.criterion;
+  assert.equal((await run(true)).saved, 1);
+  assert.equal((await run(true)).saved, 0);
+  assert.equal(requests.length, 4);
+  await backend.stop();
+  const reopened = start();
+  t.after(() => reopened.stop());
+  const rows = await reopened.history({ action: "reviews" });
+  assert.equal(rows.length, 1);
+  const { assessment, key, level, ...scope } = rows[0];
+  assert.deepEqual(
+    { ...scope, key: original[0].key, level: original[0].level },
+    original[0],
+  );
+  assert.notEqual(key, original[0].key);
+  assert.equal(level, "partial");
+  assert.equal(assessment.reviewer, "cheap-scope-v1");
+  assert.equal(assessment.assistance, "unknown");
+  assert.equal(assessment.timestamp, Date.parse(createdAt) + 1);
+  assert.doesNotMatch(JSON.stringify(rows), /Private answer/);
+});

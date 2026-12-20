@@ -34,11 +34,12 @@ export interface Approval {
   dimension: KnowledgeDimension;
   createdAt: number;
   reviewer?: "cheap-v1";
-  assessment?: Observation & { citationDigest: string };
+  assessment?: Observation & { citationDigest: string; reviewer?: "cheap-scope-v1" };
 }
 function validAssessment(a: Approval) {
   const o = a.assessment;
   return o === undefined || (!!o && o.id === a.digest && o.criterionId === "criterion" &&
+    (o.reviewer === undefined || (o.reviewer === "cheap-scope-v1" && !a.reviewer && o.assistance === "unknown")) &&
     [o.taskFingerprint, o.contextFingerprint, o.citationDigest].every(
       (hash) => typeof hash === "string" && /^[a-f0-9]{64}$/.test(hash),
     ) && Number.isSafeInteger(o.timestamp) && o.timestamp >= 0 &&

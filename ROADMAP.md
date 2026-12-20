@@ -25,7 +25,7 @@
 - [ ] Implement continuous scheduling and incremental reconciliation where the host supports it.
 - [ ] Build rubric generation, source validation, evidence persistence, and projection rebuild vertical slice.
 - [x] Implement concept-selective historical discovery: a bounded dry run for one active concept, separately reviewed task scopes, and session-grouped previews with individual concept or whole-session selection, deduplicated cancellable session jobs, and restart recovery and transcript-free checkpoints.
-- [x] On-demand cheap-model task review with opt-in human review.
+- [x] On-demand cheap-model task assessment, including opt-in use of approved criteria, with a local human review alternative.
 - [x] Guided session or concept backfill with locally confirmed criterion outcomes.
 - [ ] Implement automated idempotent historical backfill with dry-run, checkpoints, cancellation and recovery (select individual concepts to backfill).
 - [x] Connect concept browsing, native task review, durable local scopes, hypothetical proposal checks, session previews and manually run discovery jobs to desktop controls (mock SDK and browser verification only).
@@ -38,7 +38,7 @@
 
 ## Status distinctions
 
-**Implemented in source:** graph browser, historical discovery, local review and job controls; experimental deterministic evidence validation, graph reconciliation, mastery projection, source eligibility, session-projection, and atomic JSON entity/job-store primitives; release scripts and workflow. Assessment is reviewer-led, not automated.
+**Implemented in source:** graph browser, historical discovery, local review and job controls; experimental deterministic evidence validation, graph reconciliation, mastery projection, source eligibility, session-projection, and atomic JSON entity/job-store primitives; release scripts and workflow. User-initiated backfill automatically assesses eligible native responses with the cheap model, optionally using human-approved criteria. Continuous assessment is not implemented.
 
 **Verified locally:** formatting, linting, type checking, host-independent tests, public SDK-targeted compilation, and synthetic release-archive validation (see release documentation and CI); official catalogue acceptance is not verifiable locally.
 

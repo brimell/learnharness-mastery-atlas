@@ -4,7 +4,7 @@ title: Backfill mastery from saved sessions
 
 1. Open **Mastery Atlas**. In **Concepts**, search by name, alias, statement or ID. In **Sessions**, search by title or ID. Sessions appear most recently updated first, without loading messages. Click rows to toggle individual checkboxes. **Select all matches** adds every match across pages. Changing the search or page keeps earlier selections, including hidden ones. **Clear selection** resets the current tab.
 2. Click **Backfill mastery from selection** to review the checked items in list order, one at a time. Use **Next concept** or **Next session** and the corresponding previous button to move between items. Save edits before switching. **Change selection** returns to the checked list. For a selected session, choose the concept a task tests. For concepts, optionally set **Filter sessions by date** before starting (inclusive local modification dates for all selected concepts). Each concept shows up to five sessions at a time in ID order; **Next sessions** loads another page for that concept. A session can appear even if it has no approved match. Sessions over 2,000 projected messages are deferred.
-3. Click **Run automatic review** for the session. This sends the concept, task context and learner response to your LearnHarness **cheap** model (up to five requests per run; charges may apply). No other model is substituted. Already reviewed tasks are left alone. Use **Review next tasks** for another batch. Skipped or failed tasks receive no assessment. Check the results in **Reviews**; model judgements can be wrong.
+3. Click **Run automatic review** for the session. This sends the concept, task context and learner response to your LearnHarness **cheap** model (up to five requests per run; charges may apply). No other model is substituted. Existing outcomes are never overwritten. To include tasks you approved but did not assess, check **Also assess approved tasks** before running. This also sends your approved criterion, dimension and example to the model. The model cannot change them. Leave this unchecked to keep those fields local. Use **Review next tasks** for another batch. Skipped or failed tasks receive no assessment. Check the results in **Reviews**; model judgements can be wrong.
 
 ## Optional human review
 
@@ -15,7 +15,7 @@ Turn on **Use human review for mastery backfill** in Mastery Atlas settings, the
 
 ## Saved results
 
-**Reviews** shows each task’s original response time, outcome, assistance and criterion level. Unknown or assisted performance is not independent. Missing evidence stays unassessed. Results apply only to the cited task and criterion, not overall mastery. To replace a review, explicitly revoke it first; this deletes the associated assessment. Changed responses or concept versions require fresh review.
+**Reviews** shows each task’s original response time, outcome, assistance and criterion level. Reviews distinguish human-approved criteria with automatic assessments from fully automatic and fully human reviews. Unknown or assisted performance is not independent. Missing evidence stays unassessed. Results apply only to the cited task and criterion, not overall mastery. To replace a review, explicitly revoke it first; this deletes the associated assessment. Changed responses or concept versions require fresh review.
 
 Reviews stay local. Back up the plugin data directory before upgrading: the next write upgrades `reviews.json` from v1 to v2, which older versions cannot read. Generated rubric text may contain sensitive details.
 
