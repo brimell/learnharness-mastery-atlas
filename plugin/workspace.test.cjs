@@ -11,6 +11,7 @@ async function smoke(activate) {
     let view,
       approved = false,
       queued = false,
+      batch = "idle",
       ran = false;
     const idea = {
       name: "Test concept",
@@ -73,6 +74,10 @@ async function smoke(activate) {
           queued = true;
           return [];
         }
+        if (i.action === "start-batch") batch = "running";
+        if (i.action === "stop-batch") batch = "stopped";
+        if (["start-batch", "stop-batch", "batch-status"].includes(i.action))
+          return { state: batch, attempts: 0 };
         if (i.action === "jobs" && queued)
           return [
             {
@@ -138,6 +143,8 @@ async function smoke(activate) {
     await click("Preview by session");
     document.querySelectorAll("input[type=checkbox]")[1].click();
     await click("Queue selected sessions");
+    await click("Run up to 5 due jobs");
+    await click("Stop batch");
     await click("Run next due job");
     if (!document.body.innerText.includes("completed"))
       throw Error("Job not completed");

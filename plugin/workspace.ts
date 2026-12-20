@@ -1,5 +1,5 @@
 import type { PluginFrontendContext } from "index";
-import type { GraphIdea } from "./backend";
+import type { DiscoveryBatch, GraphIdea } from "./backend";
 import type { TaskPage } from "./history";
 import {
   dimensions,
@@ -477,19 +477,34 @@ export function workspace(
   }
   async function jobs() {
     open("Jobs");
+    const rows = await call<BackgroundJob[]>("jobs");
+    const batch = await call<DiscoveryBatch>("batch-status");
+    const active = batch.state === "running" || batch.state === "stopping";
     view.append(
       element("h2", "Discovery jobs"),
       p(
-        "Jobs run one at a time on request. After a restart, interrupted jobs become available when their lease expires.",
+        "A batch runs up to five due attempts, one at a time, even if you close this view. Refresh to see progress. Stopping lets the current job finish.",
       ),
-      button("Run next due job", async () => {
-        const job = await call<BackgroundJob | null>("run");
+      button(active ? "Stop batch" : "Run up to 5 due jobs", async () => {
+        await call(active ? "stop-batch" : "start-batch");
         await jobs();
-        if (!job) status.textContent = "No jobs due.";
       }),
       button("Refresh jobs", jobs),
     );
-    const rows = await call<BackgroundJob[]>("jobs");
+    if (!active)
+      view.append(
+        button("Run next due job", async () => {
+          const job = await call<BackgroundJob | null>("run");
+          await jobs();
+          if (!job) status.textContent = "No jobs due.";
+        }),
+      );
+    if (batch.state !== "idle")
+      view.append(
+        p(
+          `Batch ${batch.state} · ${batch.attempts} attempts. See individual jobs for results.`,
+        ),
+      );
     if (!rows.length)
       view.append(p("No jobs yet. Queue sessions from History."));
     for (const job of rows) {

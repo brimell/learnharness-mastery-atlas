@@ -78,6 +78,69 @@ async function scratch(t) {
   return join(root, "data");
 }
 
+test("discovery batches are opt-in, single-owner, stoppable and capped across pages", async (t) => {
+  const dir = await scratch(t);
+  const sessions = Array.from({ length: 7 }, (_, i) => ({
+    id: String(i),
+    updatedAt: createdAt,
+    messages: [],
+  }));
+  let reads = 0;
+  let onRead;
+  const start = () =>
+    startBackend(dir, () => ({ propositions: [proposition] }), {
+      listSessions: () => sessions,
+      getSession(id) {
+        reads++;
+        onRead?.();
+        return sessions[Number(id)];
+      },
+    });
+  const backend = start();
+  await backend.list(null);
+  const call = (action, fields = {}) => backend.history({ action, ...fields });
+  for (const cursor of [undefined, "4"]) {
+    const { token } = await call("preview", { concept: idea.id, cursor });
+    await call("enqueue", { token });
+  }
+  assert.equal((await call("jobs")).length, 7);
+  assert.equal(reads, 7);
+  const startBatch = call("start-batch");
+  const stop = call("stop-batch");
+  await Promise.all([startBatch, stop, call("jobs")]);
+  assert.equal((await call("batch-status")).state, "stopped");
+  assert.equal(reads, 7);
+  onRead = () => call("stop-batch");
+  await call("start-batch");
+  const jobs = await call("jobs");
+  assert.equal(jobs.filter((job) => job.status === "completed").length, 1);
+  assert.equal((await call("batch-status")).state, "stopped");
+  onRead = undefined;
+  await Promise.all([
+    call("start-batch"),
+    call("start-batch"),
+    assert.rejects(call("run")),
+  ]);
+  // A serialized jobs request waits behind at most one scan each time.
+  for (let i = 0; i < 7; i++) await call("jobs");
+  assert.deepEqual(await call("batch-status"), {
+    state: "finished",
+    attempts: 5,
+  });
+  assert.equal(reads, 13);
+  await backend.stop();
+  const restarted = start();
+  await restarted.list(null);
+  assert.equal(
+    (await restarted.history({ action: "batch-status" })).state,
+    "idle",
+  );
+  assert.equal(reads, 13);
+  await restarted.history({ action: "start-batch" });
+  await restarted.stop();
+  assert.equal(reads, 13);
+});
+
 const snapshot = async (dir) =>
   JSON.parse(await readFile(join(dir, "entities.json"), "utf8"));
 
